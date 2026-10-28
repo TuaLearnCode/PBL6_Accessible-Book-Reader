@@ -1,0 +1,6 @@
+node_modules/
+.expo/
+dist/
+.gradle/
+.gradle-home/
+npm-debug.log*

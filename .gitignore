@@ -1,0 +1,34 @@
+# Local secrets and developer machines
+.env
+.env.*
+!.env.example
+**/local.properties
+# Thông tin kết nối database thật
+*.local.txt
+
+# Tài liệu nội bộ, không đưa lên Git
+/hướng dẫn/
+/Tài liệu dự án/
+
+
+# Dữ liệu lưu local: chỉ giữ cấu trúc thư mục (.gitkeep), bỏ nội dung file
+/data/**
+!/data/**/
+!/data/**/.gitkeep
+
+# Build output
+**/target/
+**/build/
+**/.gradle/
+**/.gradle-home/
+**/.idea/
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+**/.packages/
+*.iml
+*.pyc
+
+
+# Node
+node_modules/

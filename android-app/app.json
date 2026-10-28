@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Ứng dụng hỗ trợ người khiếm thị đọc sách",
+    "slug": "pbl6-reader",
+    "scheme": "pbl6reader",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "android"
+    ],
+    "android": {
+      "package": "com.pbl6.reader"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}

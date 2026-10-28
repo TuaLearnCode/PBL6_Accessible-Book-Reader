@@ -1,0 +1,15 @@
+{
+  "name": "pbl6-app",
+  "version": "1.0.0",
+  "description": "PBL6 - he thong ho tro nguoi khiem thi doc sach",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "type": "commonjs",
+  "private": true,
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
+    "husky": "^9.1.7"
+  }
+}
