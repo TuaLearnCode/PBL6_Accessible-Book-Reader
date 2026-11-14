@@ -2,7 +2,6 @@ import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,8 +12,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { AuthError } from '@supabase/supabase-js';
 import { useAuth } from '../contexts/AuthContext';
+import { getAuthCallbackUrl } from '../lib/auth-callback';
 import { getAuthErrorMessage } from '../lib/auth-errors';
+import { PASSWORD_HINT, validateNewPassword } from '../lib/password';
 import { supabase, supabaseConfigurationError } from '../lib/supabase';
 
 type AuthMode = 'signIn' | 'signUp';
@@ -33,7 +35,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
     return <LoadingScreen />;
   }
   if (session) {
-    return <Redirect href="/home" />;
+    return <Redirect href="/(tabs)" />;
   }
 
   async function submit() {
@@ -55,20 +57,24 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
         const { data, error } = await supabase.auth.signUp({
           email: normalizedEmail,
           password,
-          options: { data: { full_name: fullName.trim() } },
+          options: {
+            data: { full_name: fullName.trim() },
+            emailRedirectTo: getAuthCallbackUrl(),
+          },
         });
         if (error) {
           setErrorMessage(getAuthErrorMessage(error));
           return;
         }
+        // Khi bật chống dò email, Supabase trả user giả có identities rỗng cho email đã đăng ký.
+        if (data.user && data.user.identities?.length === 0) {
+          setErrorMessage(getAuthErrorMessage({ code: 'user_already_exists' } as AuthError));
+          return;
+        }
         if (!data.session) {
-          Alert.alert(
-            'Kiểm tra email',
-            'Tài khoản đã được tạo. Hãy mở email xác nhận trước khi đăng nhập.',
-          );
-          router.replace('/');
+          router.replace({ pathname: '/verify-email', params: { email: normalizedEmail } });
         } else {
-          router.replace('/home');
+          router.replace('/(tabs)');
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -77,9 +83,12 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
         });
         if (error) {
           setErrorMessage(getAuthErrorMessage(error));
+          if (error.code === 'email_not_confirmed') {
+            router.push({ pathname: '/verify-email', params: { email: normalizedEmail } });
+          }
           return;
         }
-        router.replace('/home');
+        router.replace('/(tabs)');
       }
     } catch {
       setErrorMessage('Không thể kết nối dịch vụ xác thực. Vui lòng kiểm tra mạng và thử lại.');
@@ -95,8 +104,12 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return 'Email không đúng định dạng.';
     }
-    if (password.length < 8) {
-      return 'Mật khẩu phải có ít nhất 8 ký tự.';
+    if (!password) {
+      return 'Vui lòng nhập mật khẩu.';
+    }
+    if (isSignUp) {
+      const passwordError = validateNewPassword(password);
+      if (passwordError) return passwordError;
     }
     if (isSignUp && password !== passwordConfirmation) {
       return 'Mật khẩu xác nhận không khớp.';
@@ -140,7 +153,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
               onChangeText={setPassword}
               autoCapitalize="none"
               autoComplete={isSignUp ? 'new-password' : 'current-password'}
-              placeholder="Ít nhất 8 ký tự"
+              placeholder={isSignUp ? PASSWORD_HINT : 'Nhập mật khẩu'}
               secureTextEntry
               onSubmitEditing={isSignUp ? undefined : submit}
             />
@@ -174,6 +187,16 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
             >
               {submitting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>{actionLabel}</Text>}
             </Pressable>
+
+            {!isSignUp && (
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => router.push('/forgot-password')}
+                style={styles.linkButton}
+              >
+                <Text style={styles.linkText}>Quên mật khẩu?</Text>
+              </Pressable>
+            )}
 
             <Pressable
               accessibilityRole="link"

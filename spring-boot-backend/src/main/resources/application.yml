@@ -1,6 +1,10 @@
 spring:
   application:
     name: spring-boot-backend
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
   profiles:
     default: local
 server:

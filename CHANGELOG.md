@@ -27,15 +27,117 @@ Ràng buộc: type viết thường; subject không rỗng và không kết thú
 
 Ví dụ: `feat(android-app): thêm màn hình đăng nhập`, `fix(spring-boot-backend): sửa lỗi xác thực JWT`.
 
+## Quy tắc ghi changelog (mặc định)
+
+Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm một mục mới theo ngày, đặt ngay phía trên mục theo ngày gần nhất (mới nhất ở trên, sau phần `[Unreleased]`), theo đúng mẫu:
+
+```
+## YYYY-MM-DD — <Tên ngắn của thay đổi>
+
+- **Tên chức năng:** <chức năng/nền tảng được làm>
+- **Người thực hiện:** <họ tên người làm>
+
+### ADD
+
+- `<đường dẫn file đầy đủ từ thư mục gốc>`: <mô tả ngắn>
+
+### CHANGED
+
+- `<đường dẫn file>`: <mô tả ngắn>
+
+### FIX
+
+- <lỗi đã khắc phục hoặc hành vi được bảo đảm>
+```
+
+- Mỗi file một gạch đầu dòng, ghi đường dẫn đầy đủ (ví dụ `android-app/lib/api.ts`), không gộp nhiều file vào một dòng.
+- Giữ đúng ba phần `ADD`, `CHANGED`, `FIX` viết hoa; phần không có nội dung có thể bỏ.
+- Không ghi các dòng `Added/Changed` rời rạc; `[Unreleased]` chỉ là tiêu đề giữ chỗ, mọi thay đổi đều đặt trong mục theo ngày bên dưới.
+
 ## [Unreleased]
 
-### Added
-- `commitlint.config.js`, `CHANGELOG.md`: cấu hình commitlint theo Conventional Commits và file changelog chung của dự án.
+## 2026-11-14 — Hồ sơ người dùng, tốc độ đọc mặc định và chọn nguồn đọc
 
-### Changed
+- **Tên chức năng:** Xem/cập nhật hồ sơ, tốc độ đọc mặc định, màn hình chính chọn nguồn đọc (chụp ảnh, PDF) và upload tài liệu
+- **Người thực hiện:** Huỳnh Trương Thảo Duyên
+
+### ADD
+
+- `android-app/app/(tabs)/_layout.tsx`: thêm thanh tab "Trang chủ" và "Hồ sơ" cỡ chữ lớn, có nhãn accessibility; chuyển về đăng nhập khi không có session.
+- `android-app/app/(tabs)/index.tsx`: thêm màn hình chính với ba nguồn đọc "Chụp ảnh", "Chọn file PDF", "Chọn ảnh từ thư viện", hiển thị tốc độ đọc hiện tại và thông báo lỗi.
+- `android-app/app/(tabs)/profile.tsx`: thêm màn xem hồ sơ cá nhân (họ tên, email, tốc độ đọc mặc định, vai trò, trạng thái), nút "Chỉnh sửa hồ sơ", "Thử tải lại" và "Đăng xuất".
+- `android-app/app/edit-profile.tsx`: thêm màn cập nhật họ tên và tốc độ đọc mặc định 0.50–3.00 (bước 0.25 bằng nút −/+), lưu qua `PATCH /api/v1/me`.
+- `android-app/app/source-preview.tsx`: thêm màn xem trước ảnh/PDF đã chọn, tải lên backend, hiển thị lỗi và cho phép thử lại hoặc chọn lại.
+- `android-app/contexts/ProfileContext.tsx`: thêm context dùng chung hồ sơ người dùng, tải theo `userId` và xóa khi đăng xuất.
+- `android-app/lib/pickers.ts`: thêm `takePhoto`, `pickImage`, `pickPdf` (xin quyền camera, giới hạn 20MB) và `formatSize`.
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/DocumentController.java`: thêm `POST /api/v1/documents` (multipart `file`, `sourceType`) và `GET /api/v1/documents`.
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentService.java`: thêm nghiệp vụ upload (kiểm tra MIME, chữ ký tệp, khớp nguồn camera/pdf), lưu file vào `data/documents/{id}/` và liệt kê tài liệu của chủ sở hữu.
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/DocumentRepository.java`: thêm truy vấn tài liệu theo chủ sở hữu.
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/DocumentResponse.java`: thêm response tài liệu.
+- `spring-boot-backend/src/main/java/com/pbl6/reading/exception/InvalidUploadException.java`: thêm lỗi tệp tải lên không hợp lệ.
+
+### CHANGED
+
+- `android-app/app/home.tsx`: xóa, thay bằng `app/(tabs)/index.tsx` và `app/(tabs)/profile.tsx`.
+- `android-app/app/_layout.tsx`: bọc thêm `ProfileProvider` bên trong `AuthProvider`.
+- `android-app/components/AuthScreen.tsx`, `android-app/app/auth/callback.tsx`, `android-app/app/auth/reset-password.tsx`, `android-app/app/verify-email.tsx`: chuyển hướng sau đăng nhập từ `/home` sang `/(tabs)`.
+- `android-app/lib/api.ts`: thêm `updateMyProfile`, `uploadDocument`, kiểu `DocumentSummary`; gom gọi API vào hàm `request` dùng chung (timeout, thông báo lỗi từ backend).
+- `android-app/app.json`: đăng ký plugin `expo-image-picker` (nội dung xin quyền camera/thư viện bằng tiếng Việt) và `expo-document-picker`; cần build EAS mới.
+- `android-app/package.json`, `android-app/package-lock.json`: thêm `expo-image-picker`, `expo-document-picker`.
+- `spring-boot-backend/src/main/java/com/pbl6/reading/exception/GlobalExceptionHandler.java`: thêm xử lý tệp sai loại (400), thiếu tham số (400) và vượt dung lượng (413).
+- `spring-boot-backend/src/main/resources/application.yml`: giới hạn multipart 20MB cho tệp và 21MB cho request.
+- `README.md`: thêm `POST/GET /api/v1/documents` vào bảng API, cập nhật bước tiếp theo và ghi chú cần build EAS mới.
+
+### FIX
+
+- Tệp tải lên được đối chiếu loại MIME với nội dung thực tế (JPEG/PNG/PDF), tên file lưu cố định theo UUID và kiểm tra đường dẫn nằm trong thư mục lưu trữ, tránh path traversal.
+- Người dùng từ chối quyền camera nhận thông báo tiếng Việt thay vì lỗi im lặng; tệp lớn hơn 20MB bị chặn ngay trên ứng dụng.
+- Các nút, giá trị tốc độ đọc và lỗi có nhãn accessibility và vùng thông báo trực tiếp để dùng được với trình đọc màn hình.
+
+## 2026-11-01 — Xác minh email, quên mật khẩu và mật khẩu mạnh
+
+- **Tên chức năng:** Xác minh email (PKCE), quên/đặt lại mật khẩu và quy tắc mật khẩu mạnh trên Android
+- **Người thực hiện:** Huỳnh Trương Thảo Duyên
+
+### ADD
+
+- `android-app/lib/auth-callback.ts`: tạo callback URL (`pbl6reader://auth/callback`) và kiểm tra định dạng mã `code`.
+- `android-app/app/auth/callback.tsx`: đổi `code` lấy session bằng `exchangeCodeForSession`, chỉ coi là thành công khi Supabase xác nhận.
+- `android-app/app/verify-email.tsx`: màn "Kiểm tra email", gửi lại email có thời gian chờ 60 giây.
+- `android-app/app/forgot-password.tsx`: gửi email đặt lại mật khẩu, thông báo trung tính không lộ email có tồn tại hay không.
+- `android-app/app/auth/reset-password.tsx`: xác nhận `code`, đặt mật khẩu mới và đăng xuất các phiên khác.
+- `android-app/lib/password.ts`: quy tắc mật khẩu mạnh (tối thiểu 8 ký tự, có chữ thường, chữ hoa, số và ký tự đặc biệt) cho đăng ký và đặt lại mật khẩu.
+- `android-app/eas.json`: cấu hình EAS Build (`development`, `preview` tạo APK, `production`) để có bản build dùng được scheme `pbl6reader://`.
+
+### CHANGED
+
+- `android-app/lib/supabase.ts`: dùng `flowType: 'pkce'`, link trong email chỉ mang mã dùng một lần thay vì token.
+- `android-app/components/AuthScreen.tsx`: đăng ký gửi kèm `emailRedirectTo`, chuyển sang `/verify-email` khi chưa có session hoặc gặp `email_not_confirmed`, kiểm tra mật khẩu mạnh khi đăng ký (đăng nhập không đổi để tài khoản cũ vẫn vào được), thêm liên kết "Quên mật khẩu?".
+- `android-app/lib/auth-errors.ts`: thêm thông báo cho `otp_expired`, `flow_state_not_found`, `flow_state_expired`, `same_password`; cập nhật `weak_password` theo quy tắc mới.
+- `android-app/app.json`: thêm `extra.eas.projectId` và cấu hình router.
+
+### FIX
+
+- `android-app/components/AuthScreen.tsx`: đăng ký bằng email đã tồn tại (Supabase trả user giả có `identities` rỗng khi bật chống dò email) nay hiện lỗi "Email này đã được đăng ký." thay vì màn "Kiểm tra email".
+
+## 2026-10-28 — Commitlint, Expo SDK 58 và lưu file local
+
+- **Tên chức năng:** Thiết lập quy ước commit, nâng Expo SDK và chuyển lưu trữ file sang thư mục local
+- **Người thực hiện:** Huỳnh Trương Thảo Duyên
+
+### ADD
+
+- `commitlint.config.js`: cấu hình commitlint theo Conventional Commits.
+- `CHANGELOG.md`: file changelog chung của dự án.
+- `data/{documents,pages,figures,formulas}`: thư mục lưu file local thay cho Cloudinary.
+
+### CHANGED
+
 - `android-app/package.json`, `android-app/package-lock.json`: nâng Expo SDK 57 lên 58 (expo 58.0.20, react-native 0.88.0, react 19.3.0, expo-router 58) để chạy được với Expo Go SDK 58.
-- `README.md`: cập nhật yêu cầu Expo Go sang SDK 58.
-- Bỏ Cloudinary, chuyển sang lưu file local: thêm `data/{documents,pages,figures,formulas}`, cấu hình `app.storage.root` (`STORAGE_ROOT`) trong `spring-boot-backend/src/main/resources/application.yml`, bỏ `CLOUDINARY_*` khỏi `.env.example`, cập nhật `.gitignore` và `README.md`.
+- `README.md`: cập nhật yêu cầu Expo Go sang SDK 58 và hướng dẫn lưu file local.
+- `spring-boot-backend/src/main/resources/application.yml`: thêm cấu hình `app.storage.root` (`STORAGE_ROOT`).
+- `.env.example`: bỏ các biến `CLOUDINARY_*`.
+- `.gitignore`: cập nhật để bỏ qua dữ liệu trong `data`.
 
 ## 2026-10-21 — Đăng ký và đăng nhập End User
 
