@@ -75,7 +75,7 @@ Mã và cấu hình Android Java trước khi chuyển đổi được lưu ở 
 
 1. Tạo project Supabase; trong Supabase **Connect** lấy host, port, database và username của kết nối PostgreSQL phù hợp môi trường. Lấy mật khẩu database ở phần cấu hình database của project. Ghi chúng vào biến môi trường `DATABASE_JDBC_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`. JDBC URL phải bắt đầu `jdbc:postgresql://`; thường cần `sslmode=require` khi kết nối Supabase. Ví dụ biến nằm trong [.env.example](.env.example), nhưng file `.env` **không được Maven tự đọc**.
 2. Trong Supabase, bật khóa ký JWT bất đối xứng, lấy project URL và địa chỉ JWKS. Ghi vào `SUPABASE_URL`, `SUPABASE_JWKS_URL`. Backend xác minh chữ ký, `iss`, `aud`, thời hạn token và dùng `sub` làm UUID người dùng. Nếu JWKS trả về danh sách khóa rỗng thì project vẫn đang dùng khóa HS256 cũ và cần chuyển sang khóa bất đối xứng.
-3. File tải lên được lưu local trong thư mục `data` (không dùng Cloudinary). Muốn đổi vị trí, đặt biến `STORAGE_ROOT`. Chưa có mã upload.
+3. PDF được lưu local trong thư mục `data` (đổi vị trí bằng `STORAGE_ROOT`). Ảnh chụp từ camera được đưa lên Cloudinary: tạo tài khoản Cloudinary và đặt `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (tuỳ chọn `CLOUDINARY_FOLDER`); thiếu cấu hình thì upload ảnh camera bị từ chối với lỗi 502.
 4. Mở PowerShell tại `spring-boot-backend`, nạp biến môi trường cho terminal đó rồi chạy profile `connected`:
 
 ```powershell
@@ -95,7 +95,7 @@ Android đăng nhập bằng Supabase Auth rồi gửi access token trong header
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/me` | User/Admin | Lấy hồ sơ hiện tại |
 | `PATCH` | `/api/v1/me` | User/Admin | Cập nhật `fullName`, `readingSpeed` |
-| `POST` | `/api/v1/documents` | User/Admin | Upload ảnh JPEG/PNG (`sourceType=camera`) hoặc PDF (`sourceType=pdf`), multipart `file` + `sourceType`, tối đa 20MB; lưu vào `data/documents/{id}/` |
+| `POST` | `/api/v1/documents` | User/Admin | Upload ảnh JPEG/PNG (`sourceType=camera`) hoặc PDF (`sourceType=pdf`), multipart `file` + `sourceType`, tối đa 20MB; PDF lưu vào `data/documents/{id}/`; ảnh camera được đưa lên Cloudinary, giữ bản sao ở `data/documents/camera-mode/{id}/` và trả `documentId`, `pageId`, `jobId`, `status` |
 | `GET` | `/api/v1/documents` | User/Admin | Danh sách tài liệu của chính mình |
 | `GET` | `/api/v1/admin/profiles?page=0&size=20` | Admin | Danh sách hồ sơ có phân trang |
 

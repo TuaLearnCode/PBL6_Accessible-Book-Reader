@@ -31,11 +31,15 @@ public class DocumentController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<DocumentResponse> upload(
+    public ApiResponse<?> upload(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam("file") MultipartFile file,
             @RequestParam("sourceType") DocumentSource sourceType) {
-        return ApiResponse.of(documentService.upload(UUID.fromString(jwt.getSubject()), file, sourceType));
+        UUID ownerId = UUID.fromString(jwt.getSubject());
+        if (sourceType == DocumentSource.camera) {
+            return ApiResponse.of(documentService.uploadCamera(ownerId, file));
+        }
+        return ApiResponse.of(documentService.upload(ownerId, file, sourceType));
     }
 
     @GetMapping

@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+
 export type Profile = {
   id: string;
   fullName: string | null;
@@ -94,8 +96,9 @@ export async function uploadDocument(
     throw new Error('Chưa cấu hình EXPO_PUBLIC_API_URL');
   }
   const form = new FormData();
-  // React Native FormData chấp nhận đối tượng {uri, name, type} cho tệp cục bộ.
-  form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+  // fetch toàn cục của Expo (expo/fetch) không nhận đối tượng {uri, name, type} kiểu React Native
+  // mà cần Blob/File, nên dùng File của expo-file-system để đọc tệp cục bộ.
+  form.append('file', new File(file.uri));
   form.append('sourceType', sourceType);
   return request<DocumentSummary | CameraUploadResult>('/api/v1/documents', accessToken, { method: 'POST', body: form }, 120_000);
 }

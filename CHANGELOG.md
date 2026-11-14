@@ -56,6 +56,48 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-11-14 — Camera Mode: phát hiện trang, hướng dẫn giọng nói, tự chụp và upload Cloudinary
+
+- **Tên chức năng:** Chụp tài liệu bằng camera (F10–F16): mở camera, phát hiện trang, đánh giá ảnh, hướng dẫn bằng giọng nói, tự chụp, tiền xử lý và upload kèm Cloudinary. Cần EAS build mới vì thêm native module (VisionCamera, fast-opencv).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/app/scan.tsx`: màn hình Camera Mode (xin quyền, preview, phân tích khung hình, lời nhắc, tự chụp, nút chụp thủ công, dự phòng camera hệ thống)
+- `android-app/hooks/useCameraSession.ts`: quyền camera và bật/tắt camera theo màn hình đang hiển thị và trạng thái nền/tiền cảnh
+- `android-app/lib/scan/types.ts`: kiểu Quad, ScanState (READY, NO_PAGE, TOO_DARK, BLUR, TILT, OFF_CENTER, TOO_FAR, TOO_CLOSE)
+- `android-app/lib/scan/thresholds.ts`: ngưỡng đánh giá ảnh, tự chụp và chống lặp lời nhắc
+- `android-app/lib/scan/frame.ts`: lấy mẫu mặt phẳng Y của khung YUV thành ảnh xám nhỏ đã xoay thẳng
+- `android-app/lib/scan/detectPage.ts`: OpenCV tìm 4 góc trang (blur, Canny, contour) và đo độ sáng, độ nét
+- `android-app/lib/scan/quality.ts`: đánh giá tỷ lệ trang, độ lệch tâm, độ nghiêng, độ sáng, độ nét
+- `android-app/lib/scan/voiceGuide.ts`: chuyển trạng thái thành lời nhắc tiếng Việt, chống lặp liên tục
+- `android-app/lib/scan/speech.ts`: đọc lời nhắc bằng expo-speech (vi-VN)
+- `android-app/lib/scan/autoCapture.ts`: máy trạng thái đếm N khung READY liên tiếp, chống chụp trùng
+- `android-app/lib/scan/preprocess.ts`: cắt trang, sửa phối cảnh, tăng tương phản khi ảnh nhạt, nén dưới 20MB
+- `android-app/lib/scan/__tests__/scan.test.ts`: test cho quality, autoCapture, voiceGuide, downsampleGray
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/FileStorage.java`: giao diện kho lưu trữ ảnh
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/CloudinaryFileStorage.java`: upload và xoá ảnh trên Cloudinary
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/StoredFile.java`: kết quả lưu (url, publicId)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/StorageException.java`: lỗi dịch vụ lưu trữ
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/DocumentPageRepository.java`: repository trang tài liệu
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/ProcessingJobRepository.java`: repository job xử lý
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/CameraUploadResponse.java`: phản hồi documentId, pageId, jobId, status
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentServiceCameraTest.java`: test kiểm tra tệp upload camera
+
+### CHANGED
+
+- `android-app/package.json`: thêm react-native-vision-camera, react-native-vision-camera-worklets, react-native-nitro-modules, react-native-nitro-image, react-native-fast-opencv, expo-speech, expo-image-manipulator, expo-dev-client, vitest và script `test`
+- `android-app/app.json`: khai báo quyền `android.permission.CAMERA`
+- `android-app/app/(tabs)/index.tsx`: nút "Chụp ảnh" mở màn hình `/scan` thay cho camera hệ thống
+- `android-app/lib/api.ts`: `uploadDocument` có thể trả `CameraUploadResult` (documentId, pageId, jobId, status)
+- `spring-boot-backend/pom.xml`: thêm cloudinary-http45
+- `spring-boot-backend/src/main/resources/application-connected.yml`: thêm cấu hình `app.cloudinary.*` đọc từ biến môi trường
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentService.java`: thêm `uploadCamera` (Cloudinary + bản sao local trong `data/documents/camera-mode/`, tạo Document, DocumentPage số 1 và ProcessingJob `ocr` trạng thái queued trong một transaction)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/DocumentController.java`: nguồn `camera` trả `CameraUploadResponse`, nguồn `pdf` giữ nguyên
+- `spring-boot-backend/src/main/java/com/pbl6/reading/exception/GlobalExceptionHandler.java`: lỗi lưu trữ trả 502 `STORAGE_ERROR`
+- `.env.example`: thêm CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, CLOUDINARY_FOLDER
+- `README.md`: cập nhật mô tả API upload và cấu hình Cloudinary
+
 ## 2026-11-14 — Hồ sơ người dùng, tốc độ đọc mặc định và chọn nguồn đọc
 
 - **Tên chức năng:** Xem/cập nhật hồ sơ, tốc độ đọc mặc định, màn hình chính chọn nguồn đọc (chụp ảnh, PDF) và upload tài liệu
