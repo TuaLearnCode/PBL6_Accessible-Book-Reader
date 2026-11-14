@@ -4,9 +4,9 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProfile } from '../../contexts/ProfileContext';
-import { pickImage, pickPdf, takePhoto, type PickResult } from '../../lib/pickers';
+import { pickImage, pickPdf, type PickResult } from '../../lib/pickers';
 
-type Action = 'camera' | 'pdf' | 'gallery';
+type Action = 'pdf' | 'gallery';
 
 export default function HomeScreen() {
   const { session } = useAuth();
@@ -54,10 +54,10 @@ export default function HomeScreen() {
 
         <SourceButton
           label="Chụp ảnh"
-          hint="Mở camera để chụp trang sách hoặc tài liệu"
-          loading={busy === 'camera'}
+          hint="Mở camera, nghe hướng dẫn để chụp trang sách hoặc tài liệu"
+          loading={false}
           disabled={busy !== null}
-          onPress={() => choose('camera', takePhoto)}
+          onPress={() => router.push('/scan')}
         />
         <SourceButton
           label="Chọn file PDF"

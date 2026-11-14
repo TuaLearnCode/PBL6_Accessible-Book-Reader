@@ -10,7 +10,10 @@
       "android"
     ],
     "android": {
-      "package": "com.pbl6.reader"
+      "package": "com.pbl6.reader",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "plugins": [
       "expo-router",
