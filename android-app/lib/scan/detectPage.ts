@@ -132,12 +132,44 @@ export function measureGray(gray: Mat): { brightness: number; sharpness: number 
   }
 }
 
-/** Phân tích một ảnh xám đã xoay thẳng đứng, trả về số đo cho `evaluateQuality`. */
+/** Cắt vùng chữ nhật bao quanh trang (thu nhỏ vào trong 5% để tránh viền nền). */
+export function cropToQuad(data: Uint8Array, width: number, height: number, quad: Quad) {
+  const xs = quad.map((p) => p.x * width);
+  const ys = quad.map((p) => p.y * height);
+  const padX = (Math.max(...xs) - Math.min(...xs)) * 0.05;
+  const padY = (Math.max(...ys) - Math.min(...ys)) * 0.05;
+  const x0 = Math.max(0, Math.floor(Math.min(...xs) + padX));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys) + padY));
+  const x1 = Math.min(width, Math.ceil(Math.max(...xs) - padX));
+  const y1 = Math.min(height, Math.ceil(Math.max(...ys) - padY));
+  const w = Math.max(1, x1 - x0);
+  const h = Math.max(1, y1 - y0);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const start = (y0 + y) * width + x0;
+    out.set(data.subarray(start, start + w), y * w);
+  }
+  return { data: out, width: w, height: h };
+}
+
+/**
+ * Phân tích một ảnh xám đã xoay thẳng đứng, trả về số đo cho `evaluateQuality`.
+ * Độ sáng và độ nét được đo trong vùng trang (không tính nền) khi tìm thấy trang.
+ */
 export function analyzeGray(data: Uint8Array, width: number, height: number): FrameMetrics {
   const gray = Mat.createFromBuffer('uint8', height, width, 1, data);
   try {
-    const { brightness, sharpness } = measureGray(gray);
-    return { quad: findPageQuad(gray), brightness, sharpness };
+    const quad = findPageQuad(gray);
+    if (!quad) {
+      return { quad, ...measureGray(gray) };
+    }
+    const roi = cropToQuad(data, width, height, quad);
+    const roiMat = Mat.createFromBuffer('uint8', roi.height, roi.width, 1, roi.data);
+    try {
+      return { quad, ...measureGray(roiMat) };
+    } finally {
+      roiMat.release();
+    }
   } finally {
     gray.release();
   }

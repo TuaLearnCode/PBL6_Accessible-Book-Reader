@@ -5,6 +5,8 @@ import { useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Camera, useFrameOutput, usePhotoOutput } from 'react-native-vision-camera';
 import { scheduleOnRN } from 'react-native-worklets';
+import MetricsPanel, { type DisplayMetrics } from '../components/MetricsPanel';
+import PageOverlay from '../components/PageOverlay';
 import { useAuth } from '../contexts/AuthContext';
 import { useCameraSession } from '../hooks/useCameraSession';
 import { takePhoto } from '../lib/pickers';
@@ -12,14 +14,15 @@ import { createAutoCapture } from '../lib/scan/autoCapture';
 import { analyzeGray } from '../lib/scan/detectPage';
 import { downsampleGray } from '../lib/scan/frame';
 import { preprocessPhoto } from '../lib/scan/preprocess';
-import { evaluateQuality } from '../lib/scan/quality';
+import { computeGeometry, evaluateQuality } from '../lib/scan/quality';
+import { createStabilizer } from '../lib/scan/stabilizer';
 import { speakNow, stopSpeaking, vietnameseSpeaker } from '../lib/scan/speech';
 import { THRESHOLDS } from '../lib/scan/thresholds';
-import type { QualityResult } from '../lib/scan/types';
+import type { QualityResult, Quad } from '../lib/scan/types';
 import { createVoiceGuide, messageFor } from '../lib/scan/voiceGuide';
 
-/** Khoảng cách tối thiểu giữa hai lần phân tích khung hình (ms). */
-const ANALYSIS_INTERVAL_MS = 250;
+type Display = DisplayMetrics & { quad: Quad | null; aspect: number };
+const EMPTY_DISPLAY: Display = { quad: null, geometry: null, brightness: 0, sharpness: 0, fps: 0, aspect: 9 / 16 };
 
 export default function ScanScreen() {
   const { session, loading } = useAuth();
@@ -28,12 +31,16 @@ export default function ScanScreen() {
   const lastRun = useSharedValue(0);
   const [quality, setQuality] = useState<QualityResult>({ state: 'NO_PAGE' });
   const [progress, setProgress] = useState(0);
+  const [display, setDisplay] = useState<Display>(EMPTY_DISPLAY);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const autoCapture = useRef(createAutoCapture()).current;
   const voice = useMemo(() => createVoiceGuide(vietnameseSpeaker), []);
   const capturing = useRef(false);
+  const stabilizer = useRef(createStabilizer()).current;
+  const lastUiUpdate = useRef(0);
+  const fpsWindow = useRef({ start: 0, frames: 0, fps: 0 });
 
   const capture = useCallback(async () => {
     if (capturing.current) return;
@@ -71,17 +78,43 @@ export default function ScanScreen() {
     (data: Uint8Array, width: number, height: number) => {
       if (capturing.current) return;
       try {
-        const result = evaluateQuality(analyzeGray(data, width, height), width / height);
-        setQuality(result);
+        const now = Date.now();
+        const aspect = width / height;
+        const metrics = stabilizer.smoothMetrics(analyzeGray(data, width, height));
+        const result = stabilizer.settle(evaluateQuality(metrics, aspect));
         void voice.update(result);
         const shouldCapture = autoCapture.feed(result.state);
-        setProgress(autoCapture.progress());
+
+        // Đếm FPS xử lý theo cửa sổ 1 giây.
+        const window = fpsWindow.current;
+        if (window.start === 0) window.start = now;
+        window.frames += 1;
+        if (now - window.start >= 1000) {
+          window.fps = (window.frames * 1000) / (now - window.start);
+          window.start = now;
+          window.frames = 0;
+        }
+
+        // UI chỉ cập nhật ~8 lần/giây dù phân tích nhanh hơn.
+        if (now - lastUiUpdate.current >= THRESHOLDS.uiIntervalMs) {
+          lastUiUpdate.current = now;
+          setQuality(result);
+          setProgress(autoCapture.progress());
+          setDisplay({
+            quad: metrics.quad,
+            geometry: metrics.quad ? computeGeometry(metrics.quad, aspect) : null,
+            brightness: metrics.brightness,
+            sharpness: metrics.sharpness,
+            fps: window.fps,
+            aspect,
+          });
+        }
         if (shouldCapture) void capture();
       } catch {
         // Bỏ qua khung lỗi; người dùng vẫn có nút chụp thủ công.
       }
     },
-    [autoCapture, capture, voice],
+    [autoCapture, capture, stabilizer, voice],
   );
 
   const frameOutput = useFrameOutput({
@@ -91,7 +124,7 @@ export default function ScanScreen() {
         'worklet';
         try {
           const now = Date.now();
-          if (now - lastRun.value < ANALYSIS_INTERVAL_MS) return;
+          if (now - lastRun.value < THRESHOLDS.analysisIntervalMs) return;
           lastRun.value = now;
           const plane = frame.getPlanes()[0];
           const { data, width, height } = downsampleGray(
@@ -115,9 +148,10 @@ export default function ScanScreen() {
     if (!isActive) {
       stopSpeaking();
       voice.reset();
+      stabilizer.reset();
     }
     return () => stopSpeaking();
-  }, [isActive, voice]);
+  }, [isActive, stabilizer, voice]);
 
   if (loading) {
     return <SafeAreaView style={[styles.screen, styles.center]}><ActivityIndicator size="large" color="#ffffff" /></SafeAreaView>;
@@ -170,12 +204,19 @@ export default function ScanScreen() {
         outputs={[photoOutput, frameOutput]}
         resizeMode="contain"
       />
+      <PageOverlay quad={display.quad} aspect={display.aspect} ready={quality.state === 'READY'} />
       <SafeAreaView style={styles.overlay} pointerEvents="box-none">
         <View accessible accessibilityLiveRegion="polite" accessibilityLabel={statusText} style={styles.banner}>
           <Text style={styles.bannerText}>{statusText}</Text>
           {progress > 0 && !processing && (
             <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]} /></View>
           )}
+          <MetricsPanel
+            geometry={display.geometry}
+            brightness={display.brightness}
+            sharpness={display.sharpness}
+            fps={display.fps}
+          />
         </View>
         {error && <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
         <View style={styles.controls}>

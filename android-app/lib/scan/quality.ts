@@ -1,5 +1,5 @@
 import { THRESHOLDS } from './thresholds';
-import type { FrameMetrics, Point, QualityResult, Quad } from './types';
+import type { FrameMetrics, Geometry, Point, QualityResult, Quad } from './types';
 
 export function polygonArea(points: Point[]): number {
   let sum = 0;
@@ -31,8 +31,32 @@ export function tiltDegrees(quad: Quad, aspect: number): number {
 }
 
 /**
+ * Độ méo phối cảnh: lệch tỷ lệ giữa hai cạnh đối (trên/dưới, trái/phải).
+ * Trang chỉ xoay trong mặt phẳng vẫn có cạnh đối bằng nhau nên skew gần 0;
+ * trang chụp xiên có cạnh đối khác nhau nên skew lớn dù tilt nhỏ.
+ */
+export function perspectiveSkew(quad: Quad, aspect: number): number {
+  const len = (a: Point, b: Point) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+  const ratio = (a: number, b: number) => (Math.max(a, b) === 0 ? 0 : 1 - Math.min(a, b) / Math.max(a, b));
+  const horizontal = ratio(len(quad[0], quad[1]), len(quad[3], quad[2]));
+  const vertical = ratio(len(quad[0], quad[3]), len(quad[1], quad[2]));
+  return Math.max(horizontal, vertical);
+}
+
+export function computeGeometry(quad: Quad, aspect = 9 / 16): Geometry {
+  const center = centroid(quad);
+  return {
+    coverage: polygonArea(quad),
+    offsetX: center.x - 0.5,
+    offsetY: center.y - 0.5,
+    tiltDeg: tiltDegrees(quad, aspect),
+    skew: perspectiveSkew(quad, aspect),
+  };
+}
+
+/**
  * Đánh giá một khung hình theo thứ tự ưu tiên: không có trang, thiếu sáng, nhoè,
- * khoảng cách, lệch tâm, nghiêng. Chỉ trả READY khi mọi điều kiện đều đạt.
+ * khoảng cách, lệch tâm, nghiêng, méo phối cảnh. Chỉ trả READY khi mọi điều kiện đều đạt.
  */
 export function evaluateQuality(metrics: FrameMetrics, aspect = 9 / 16): QualityResult {
   const { quad, brightness, sharpness } = metrics;
@@ -54,5 +78,6 @@ export function evaluateQuality(metrics: FrameMetrics, aspect = 9 / 16): Quality
   }
 
   if (tiltDegrees(quad, aspect) > THRESHOLDS.maxTiltDeg) return { state: 'TILT' };
+  if (perspectiveSkew(quad, aspect) > THRESHOLDS.maxSkew) return { state: 'PERSPECTIVE' };
   return { state: 'READY' };
 }

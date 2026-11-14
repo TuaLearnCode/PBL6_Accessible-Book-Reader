@@ -21,6 +21,8 @@ export function messageFor(result: QualityResult): string {
       return 'Ảnh bị mờ. Hãy giữ chắc tay';
     case 'TILT':
       return 'Trang đang bị nghiêng. Hãy xoay điện thoại cho thẳng';
+    case 'PERSPECTIVE':
+      return 'Hãy giữ điện thoại song song với trang giấy';
     case 'TOO_FAR':
       return 'Hãy lại gần trang giấy hơn';
     case 'TOO_CLOSE':

@@ -56,6 +56,28 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-11-14 — Camera Mode: ổn định kết quả, overlay polygon và bảng thông số
+
+- **Tên chức năng:** Hoàn thiện F11–F12 theo đặc tả thuật toán: làm mượt EMA + hysteresis, tách tilt và méo phối cảnh, đo sáng/nét trong vùng trang, overlay polygon 4 góc, bảng thông số realtime. Cần EAS build mới vì thêm `react-native-svg`.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/stabilizer.ts`: EMA cho 4 góc/độ sáng/độ nét, giữ trang vài khung khi mất, hysteresis trạng thái
+- `android-app/components/PageOverlay.tsx`: vẽ polygon và 4 góc trang lên preview bằng react-native-svg
+- `android-app/components/MetricsPanel.tsx`: bảng coverage, brightness, blur, tilt, skew, center offset, FPS xử lý
+- `android-app/lib/scan/__tests__/stabilizer.test.ts`: test EMA, hysteresis, skew và phân biệt TILT với PERSPECTIVE
+
+### CHANGED
+
+- `android-app/lib/scan/types.ts`: thêm trạng thái `PERSPECTIVE` và kiểu `Geometry`
+- `android-app/lib/scan/thresholds.ts`: thêm ngưỡng méo, hệ số EMA, số khung hysteresis, chu kỳ phân tích 80 ms và cập nhật UI 120 ms
+- `android-app/lib/scan/quality.ts`: thêm `perspectiveSkew`, `computeGeometry`, kiểm tra PERSPECTIVE sau TILT
+- `android-app/lib/scan/detectPage.ts`: đo độ sáng và độ nét trong vùng trang (`cropToQuad`) thay vì toàn khung
+- `android-app/lib/scan/voiceGuide.ts`: thêm lời nhắc "giữ điện thoại song song với trang giấy"
+- `android-app/app/scan.tsx`: dùng stabilizer, vẽ overlay, hiển thị bảng thông số, phân tích khoảng 12 lần/giây và cập nhật UI tối đa khoảng 8 lần/giây
+- `android-app/package.json`: thêm react-native-svg
+
 ## 2026-11-14 — Camera Mode: phát hiện trang, hướng dẫn giọng nói, tự chụp và upload Cloudinary
 
 - **Tên chức năng:** Chụp tài liệu bằng camera (F10–F16): mở camera, phát hiện trang, đánh giá ảnh, hướng dẫn bằng giọng nói, tự chụp, tiền xử lý và upload kèm Cloudinary. Cần EAS build mới vì thêm native module (VisionCamera, fast-opencv).
