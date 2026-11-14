@@ -14,7 +14,11 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice(basePackages = "com.pbl6.reading.controller.api")
 public class GlobalExceptionHandler {
@@ -47,6 +51,25 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException exception, HttpServletRequest request) {
         return error(HttpStatus.NOT_FOUND,
             ApiError.of(404, "RESOURCE_NOT_FOUND", exception.getMessage(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(InvalidUploadException.class)
+    ResponseEntity<ApiError> handleInvalidUpload(InvalidUploadException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST,
+            ApiError.of(400, "INVALID_UPLOAD", exception.getMessage(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiError> handleUploadTooLarge(HttpServletRequest request) {
+        return error(HttpStatus.PAYLOAD_TOO_LARGE,
+            ApiError.of(413, "FILE_TOO_LARGE", "Tệp vượt quá dung lượng tối đa 20MB", request.getRequestURI()));
+    }
+
+    @ExceptionHandler({MissingServletRequestPartException.class, MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class})
+    ResponseEntity<ApiError> handleBadRequestParts(HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST,
+            ApiError.of(400, "INVALID_REQUEST", "Thiếu hoặc sai tham số tệp tải lên", request.getRequestURI()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

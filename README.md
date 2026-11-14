@@ -41,7 +41,7 @@ Kiểm tra `http://localhost:8000/health` → `{"status":"UP","service":"ai-serv
 
 ### Android
 
-Ứng dụng Android dùng React Native, Expo Router và TypeScript. Màn hình xác thực hỗ trợ đăng ký bằng họ tên/email/mật khẩu, đăng nhập, lưu phiên trong SecureStore và đăng xuất. Xem cấu hình Supabase và Spring Boot API trong [README của android-app](android-app/README.md).
+Ứng dụng Android dùng React Native, Expo Router và TypeScript. Màn hình xác thực hỗ trợ đăng ký bằng họ tên/email/mật khẩu mạnh, xác minh email qua deep link, đăng nhập, quên/đặt lại mật khẩu, lưu phiên trong SecureStore và đăng xuất. Xem cấu hình Supabase và Spring Boot API trong [README của android-app](android-app/README.md).
 
 #### Chạy bằng Expo Go trên Android
 
@@ -56,6 +56,16 @@ Kiểm tra `http://localhost:8000/health` → `{"status":"UP","service":"ai-serv
    ```
 
 4. Đợi terminal hiển thị mã QR. Mở **Expo Go** trên điện thoại Android, chọn **Scan QR code**, rồi quét mã QR trong terminal. Ứng dụng sẽ mở đến màn hình đăng nhập.
+
+#### Xác minh email và quên mật khẩu
+
+Ứng dụng dùng luồng PKCE: link trong email chỉ chứa `code` dùng một lần, app đổi lấy session với Supabase và chỉ đăng nhập khi Supabase xác nhận. Mật khẩu khi đăng ký/đặt lại phải có tối thiểu 8 ký tự gồm chữ thường, chữ hoa, số và ký tự đặc biệt. Cấu hình cần làm trên Supabase:
+
+1. **Authentication → URL Configuration → Redirect URLs**: thêm `pbl6reader://auth/callback` và `pbl6reader://auth/reset-password`. Khi chạy bằng Expo Go thêm `exp://**` (chỉ dùng lúc phát triển; xóa khi phát hành). Nếu thiếu, Supabase sẽ quay về Site URL mặc định (`localhost:3000`) và trình duyệt báo không truy cập được.
+2. **Authentication → Sign In / Providers → Email**: bật Confirm email, đặt độ dài mật khẩu tối thiểu 8 và yêu cầu chữ thường, chữ hoa, số, ký tự đặc biệt để server cũng chặn mật khẩu yếu.
+3. Mở link trong email trên chính điện thoại đã yêu cầu (PKCE lưu code verifier trên thiết bị). Scheme `pbl6reader://` chỉ hoạt động với bản build thật; Expo Go dùng `exp://`, và nên mở link bằng Chrome.
+
+Tạo bản build thật bằng EAS: `npm install -g eas-cli`, `eas login`, rồi `eas build -p android --profile preview` trong thư mục `android-app`.
 
 Nếu điện thoại không kết nối được qua mạng Wi-Fi, thử `npx expo start --tunnel`. Nếu Expo Go báo SDK không tương thích, cài phiên bản Expo Go dành cho SDK 58 từ https://expo.dev/go.
 
@@ -85,13 +95,16 @@ Android đăng nhập bằng Supabase Auth rồi gửi access token trong header
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/me` | User/Admin | Lấy hồ sơ hiện tại |
 | `PATCH` | `/api/v1/me` | User/Admin | Cập nhật `fullName`, `readingSpeed` |
+| `POST` | `/api/v1/documents` | User/Admin | Upload ảnh JPEG/PNG (`sourceType=camera`) hoặc PDF (`sourceType=pdf`), multipart `file` + `sourceType`, tối đa 20MB; lưu vào `data/documents/{id}/` |
+| `GET` | `/api/v1/documents` | User/Admin | Danh sách tài liệu của chính mình |
 | `GET` | `/api/v1/admin/profiles?page=0&size=20` | Admin | Danh sách hồ sơ có phân trang |
 
 API thành công trả về `timestamp` và `data`. API lỗi trả về `timestamp`, HTTP `status`, mã `code`, `message`, `path` và danh sách lỗi trường trong `errors`. `readingSpeed` chỉ nhận giá trị từ `0.50` đến `3.00`; kích thước trang admin từ 1 đến 100.
 
 ## Giai đoạn tiếp theo
 
-1. Triển khai Camera/PDF trong ứng dụng Expo, REST upload và lưu file vào thư mục `data`.
-2. Triển khai FastAPI OCR/layout và cấu trúc document.
-3. Triển khai điều khiển đọc/TTS/voice, đồng bộ vị trí.
+1. Triển khai FastAPI OCR/layout và cấu trúc document (camera/PDF và upload đã có).
+2. Triển khai điều khiển đọc/TTS/voice, đồng bộ vị trí.
+
+Lưu ý: ứng dụng dùng thêm `expo-image-picker` và `expo-document-picker` (native plugin) nên cần build EAS mới, không chỉ `eas update`.
 
