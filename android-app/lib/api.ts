@@ -45,7 +45,7 @@ async function request<T>(path: string, accessToken: string, init: RequestInit =
   try {
     const response = await fetch(`${apiUrl}${path}`, {
       ...init,
-      headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
+      headers: { ...init.headers, Authorization: `Bearer ${accessToken}`, "ngrok-skip-browser-warning": "1"},
       signal: controller.signal,
     });
     let body: ApiResponse<T> | ApiError | null = null;

@@ -15,6 +15,7 @@ import { analyzeGray } from '../lib/scan/detectPage';
 import { downsampleGray } from '../lib/scan/frame';
 import { preprocessPhoto } from '../lib/scan/preprocess';
 import { computeGeometry, evaluateQuality } from '../lib/scan/quality';
+import { runOpenCvSelfTest } from '../lib/scan/selfTest';
 import { createStabilizer } from '../lib/scan/stabilizer';
 import { speakNow, stopSpeaking, vietnameseSpeaker } from '../lib/scan/speech';
 import { THRESHOLDS } from '../lib/scan/thresholds';
@@ -34,6 +35,8 @@ export default function ScanScreen() {
   const [display, setDisplay] = useState<Display>(EMPTY_DISPLAY);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [selfTest, setSelfTest] = useState<{ ok: boolean; text: string } | null>(null);
 
   const autoCapture = useRef(createAutoCapture()).current;
   const voice = useMemo(() => createVoiceGuide(vietnameseSpeaker), []);
@@ -64,9 +67,11 @@ export default function ScanScreen() {
         },
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'Không thể chụp ảnh. Vui lòng thử lại.';
-      setError(message);
-      speakNow(message);
+      const raw = e instanceof Error ? e.message : '';
+      console.warn('[scan] Lỗi chụp ảnh:', raw);
+      // Hiển thị tối đa một đoạn ngắn; chỉ đọc to một câu cố định, không đọc nguyên thông báo lỗi thô.
+      setError(raw ? `Không thể chụp ảnh: ${raw.slice(0, 200)}` : 'Không thể chụp ảnh. Vui lòng thử lại.');
+      speakNow('Không thể chụp ảnh. Vui lòng thử lại');
     } finally {
       setProcessing(false);
       capturing.current = false;
@@ -75,11 +80,13 @@ export default function ScanScreen() {
   }, [autoCapture, photoOutput]);
 
   const handleAnalysis = useCallback(
-    (data: Uint8Array, width: number, height: number) => {
+    (frameBytes: ArrayBufferLike | Uint8Array, width: number, height: number) => {
       if (capturing.current) return;
       try {
         const now = Date.now();
         const aspect = width / height;
+        // Dữ liệu đi qua worklet dưới dạng ArrayBuffer; dựng lại Uint8Array ở luồng JS.
+        const data = frameBytes instanceof Uint8Array ? frameBytes : new Uint8Array(frameBytes);
         const metrics = stabilizer.smoothMetrics(analyzeGray(data, width, height));
         const result = stabilizer.settle(evaluateQuality(metrics, aspect));
         void voice.update(result);
@@ -110,9 +117,15 @@ export default function ScanScreen() {
           });
         }
         if (shouldCapture) void capture();
-      } catch {
-        // Bỏ qua khung lỗi; người dùng vẫn có nút chụp thủ công.
+      } catch (e) {
+        // Không nuốt lỗi: hiện lên màn hình để biết OpenCV/khung hình có vấn đề.
+        // Người dùng vẫn có nút chụp thủ công.
+        const message = e instanceof Error ? e.message : String(e);
+        console.warn('[scan] Lỗi phân tích khung hình:', message);
+        setAnalysisError((prev) => (prev === message ? prev : message));
+        return;
       }
+      setAnalysisError((prev) => (prev === null ? prev : null));
     },
     [autoCapture, capture, stabilizer, voice],
   );
@@ -135,7 +148,7 @@ export default function ScanScreen() {
             frame.orientation,
             THRESHOLDS.analysisWidth,
           );
-          scheduleOnRN(handleAnalysis, data, width, height);
+          scheduleOnRN(handleAnalysis, data.buffer, width, height);
         } finally {
           frame.dispose();
         }
@@ -143,6 +156,19 @@ export default function ScanScreen() {
       [handleAnalysis, lastRun],
     ),
   });
+
+  useEffect(() => {
+    try {
+      const { summary, checks } = runOpenCvSelfTest();
+      const ok = checks.every((c) => c.ok);
+      console.log('[scan]', summary);
+      setSelfTest({ ok, text: summary });
+    } catch (e) {
+      const text = `Tự kiểm tra OpenCV không chạy được: ${e instanceof Error ? e.message : String(e)}`;
+      console.warn('[scan]', text);
+      setSelfTest({ ok: false, text });
+    }
+  }, []);
 
   useEffect(() => {
     if (!isActive) {
@@ -218,6 +244,14 @@ export default function ScanScreen() {
             fps={display.fps}
           />
         </View>
+        {selfTest && !selfTest.ok && (
+          <Text accessibilityLiveRegion="assertive" style={styles.error}>{selfTest.text}</Text>
+        )}
+        {analysisError && (
+          <Text accessibilityLiveRegion="assertive" style={styles.error}>
+            Lỗi nhận diện trang: {analysisError}. Bạn vẫn có thể bấm "Chụp ngay".
+          </Text>
+        )}
         {error && <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
         <View style={styles.controls}>
           <ActionButton label="Quay lại" secondary onPress={() => router.back()} />

@@ -56,6 +56,43 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-11-15 — Port thuật toán docdetect (native) sang camera của app
+
+- **Tên chức năng:** Nhận diện trang giấy trong Camera Mode theo thuật toán `native/docdetect`: đoạn thẳng, đường dài, tứ giác, chấm điểm độ phủ biên x tương phản
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/docdetect/core.ts`: lõi thuần JS port từ `native/docdetect` (gộp đoạn thành đường, sinh tứ giác từ cặp cạnh đối, chấm điểm từng cạnh, chọn ứng viên tốt nhất)
+- `android-app/lib/scan/docdetect/params.ts`: tham số mặc định của thuật toán (hạ `contrastFull` còn 8 và `minScore` còn 0.22 so với native để chịu được nền sáng)
+- `android-app/lib/scan/__tests__/docdetect.test.ts`: test lõi bằng cảnh dựng bằng JS
+
+### CHANGED
+
+- `android-app/lib/scan/detectPage.ts`: viết lại `findPageQuad` thành `detectPage` (đóng hình thái, Sobel, Canny, đoạn thẳng từ đường viền, ứng viên vùng Otsu sáng/tối/khoảng cách nền) rồi gọi lõi; giữ `findPageQuad`, `measureGray`, `cropToQuad`, `analyzeGray`
+- `android-app/lib/scan/geometry.ts`: chỉ còn `boxCorners`, bỏ các hàm chọn ứng viên cũ
+- `android-app/lib/scan/__tests__/geometry.test.ts`: bỏ test của các hàm đã xoá
+- `android-app/lib/scan/selfTest.ts`: thêm kiểm tra chạy `detectPage` trên trang giả và đo thời gian
+
+## 2026-11-14 — Sửa nhận diện trang giấy (nền sáng, trang sát khung)
+
+- **Tên chức năng:** Phát hiện 4 góc trang giấy trong Camera Mode (F11)
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/geometry.ts`: hàm hình học thuần (sắp xếp góc, 4 góc từ hình chữ nhật xoay, điểm bám cạnh của viền, chọn ứng viên tốt nhất)
+- `android-app/lib/scan/__tests__/geometry.test.ts`: test cho geometry
+
+### CHANGED
+
+- `android-app/lib/scan/detectPage.ts`: viết lại `findPageQuad`: kết hợp tách Otsu và Canny với ngưỡng theo độ sáng ảnh, lấy 4 góc từ bao lồi với dung sai tăng dần (có dự phòng hình chữ nhật xoay), chọn ứng viên có viền bám cạnh thật
+- `android-app/app/scan.tsx`: lỗi phân tích khung hình hiện trên màn hình và ghi `console.warn` thay vì bị nuốt
+
+### FIX
+
+- Không nhận diện được trang giấy trên nền sáng/tương phản thấp (Canny cố định 50/150 bỏ sót cạnh) và khi trang sát mép khung hoặc bị cong (viền không khép kín, xấp xỉ đa giác dung sai cố định)
+
 ## 2026-11-14 — Camera Mode: ổn định kết quả, overlay polygon và bảng thông số
 
 - **Tên chức năng:** Hoàn thiện F11–F12 theo đặc tả thuật toán: làm mượt EMA + hysteresis, tách tilt và méo phối cảnh, đo sáng/nét trong vùng trang, overlay polygon 4 góc, bảng thông số realtime. Cần EAS build mới vì thêm `react-native-svg`.
