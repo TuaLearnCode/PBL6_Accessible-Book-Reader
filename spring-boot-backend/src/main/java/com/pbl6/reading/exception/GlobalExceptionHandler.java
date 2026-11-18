@@ -2,6 +2,7 @@ package com.pbl6.reading.exception;
 
 import com.pbl6.reading.dto.ApiError;
 import com.pbl6.reading.dto.FieldViolation;
+import com.pbl6.reading.integration.storage.StorageException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -57,6 +58,13 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleInvalidUpload(InvalidUploadException exception, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST,
             ApiError.of(400, "INVALID_UPLOAD", exception.getMessage(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(StorageException.class)
+    ResponseEntity<ApiError> handleStorage(StorageException exception, HttpServletRequest request) {
+        log.error("Storage error", exception);
+        return error(HttpStatus.BAD_GATEWAY,
+            ApiError.of(502, "STORAGE_ERROR", exception.getMessage(), request.getRequestURI()));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

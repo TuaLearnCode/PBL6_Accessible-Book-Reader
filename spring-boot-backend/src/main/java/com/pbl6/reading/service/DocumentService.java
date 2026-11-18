@@ -1,10 +1,17 @@
 package com.pbl6.reading.service;
 
+import com.pbl6.reading.dto.CameraUploadResponse;
 import com.pbl6.reading.dto.DocumentResponse;
 import com.pbl6.reading.entity.Document;
+import com.pbl6.reading.entity.DocumentPage;
+import com.pbl6.reading.entity.ProcessingJob;
+import com.pbl6.reading.integration.storage.FileStorage;
+import com.pbl6.reading.integration.storage.StoredFile;
 import com.pbl6.reading.entity.enums.DocumentSource;
 import com.pbl6.reading.exception.InvalidUploadException;
+import com.pbl6.reading.repository.DocumentPageRepository;
 import com.pbl6.reading.repository.DocumentRepository;
+import com.pbl6.reading.repository.ProcessingJobRepository;
 import com.pbl6.reading.repository.ProfileRepository;
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,17 +40,26 @@ public class DocumentService {
 
     private final DocumentRepository documentRepository;
     private final ProfileRepository profileRepository;
+    private final DocumentPageRepository pageRepository;
+    private final ProcessingJobRepository jobRepository;
+    private final FileStorage fileStorage;
     private final Path storageRoot;
 
     public DocumentService(DocumentRepository documentRepository, ProfileRepository profileRepository,
-            @Value("${app.storage.root}") String storageRoot) {
+            DocumentPageRepository pageRepository, ProcessingJobRepository jobRepository,
+            FileStorage fileStorage, @Value("${app.storage.root}") String storageRoot) {
         this.documentRepository = documentRepository;
         this.profileRepository = profileRepository;
+        this.pageRepository = pageRepository;
+        this.jobRepository = jobRepository;
+        this.fileStorage = fileStorage;
         this.storageRoot = Path.of(storageRoot).toAbsolutePath().normalize();
     }
 
-    @Transactional
-    public DocumentResponse upload(UUID ownerId, MultipartFile file, DocumentSource sourceType) {
+    private record Validated(String mimeType, String extension) {
+    }
+
+    private Validated validate(MultipartFile file, DocumentSource sourceType) {
         if (file == null || file.isEmpty()) {
             throw new InvalidUploadException("Tệp tải lên đang trống");
         }
@@ -60,6 +76,74 @@ public class DocumentService {
             throw new InvalidUploadException("Ảnh phải có nguồn là camera");
         }
         verifySignature(file, extension);
+        return new Validated(mimeType, extension);
+    }
+
+    @Transactional
+    public CameraUploadResponse uploadCamera(UUID ownerId, MultipartFile file) {
+        Validated validated = validate(file, DocumentSource.camera);
+        byte[] content;
+        try {
+            content = file.getBytes();
+        } catch (IOException exception) {
+            throw new InvalidUploadException("Không đọc được tệp tải lên");
+        }
+
+        Document document = new Document();
+        document.setOwner(profileRepository.getReferenceById(ownerId));
+        document.setTitle(buildTitle(file.getOriginalFilename()));
+        document.setSourceType(DocumentSource.camera);
+        document.setOriginalFileName(sanitizeName(file.getOriginalFilename()));
+        document.setMimeType(validated.mimeType());
+        document.setPageCount(1);
+        document = documentRepository.saveAndFlush(document);
+
+        StoredFile stored = fileStorage.upload(content, document.getId() + "-p1");
+        Path directory = storageRoot.resolve("documents").resolve("camera-mode")
+            .resolve(document.getId().toString()).normalize();
+        Path target = directory.resolve("page-1." + validated.extension());
+        try {
+            if (!target.startsWith(storageRoot)) {
+                throw new InvalidUploadException("Đường dẫn lưu tệp không hợp lệ");
+            }
+            Files.createDirectories(directory);
+            Files.write(target, content);
+
+            document.setFileUrl(stored.url());
+            document.setCloudinaryPublicId(stored.publicId());
+            documentRepository.save(document);
+
+            DocumentPage page = new DocumentPage();
+            page.setDocument(document);
+            page.setPageNumber(1);
+            page.setImageUrl(stored.url());
+            page = pageRepository.save(page);
+
+            ProcessingJob job = new ProcessingJob();
+            job.setDocument(document);
+            job.setPage(page);
+            job.setJobType("ocr");
+            job = jobRepository.save(job);
+            return new CameraUploadResponse(document.getId(), page.getId(), job.getId(), document.getStatus());
+        } catch (IOException exception) {
+            cleanupAfterFailure(directory, stored);
+            throw new UncheckedIOException("Không thể lưu tệp tải lên", exception);
+        } catch (RuntimeException exception) {
+            cleanupAfterFailure(directory, stored);
+            throw exception;
+        }
+    }
+
+    private void cleanupAfterFailure(Path directory, StoredFile stored) {
+        FileSystemUtils.deleteRecursively(directory.toFile());
+        fileStorage.delete(stored.publicId());
+    }
+
+    @Transactional
+    public DocumentResponse upload(UUID ownerId, MultipartFile file, DocumentSource sourceType) {
+        Validated validated = validate(file, sourceType);
+        String mimeType = validated.mimeType();
+        String extension = validated.extension();
 
         Document document = new Document();
         document.setOwner(profileRepository.getReferenceById(ownerId));

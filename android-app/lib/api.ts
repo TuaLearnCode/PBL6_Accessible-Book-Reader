@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+
 export type Profile = {
   id: string;
   fullName: string | null;
@@ -21,6 +23,13 @@ export type DocumentSummary = {
   createdAt: string;
 };
 
+export type CameraUploadResult = {
+  documentId: string;
+  pageId: string;
+  jobId: string;
+  status: DocumentSummary['status'];
+};
+
 export type UploadFile = { uri: string; name: string; mimeType: string };
 
 type ApiResponse<T> = { data: T };
@@ -36,7 +45,7 @@ async function request<T>(path: string, accessToken: string, init: RequestInit =
   try {
     const response = await fetch(`${apiUrl}${path}`, {
       ...init,
-      headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
+      headers: { ...init.headers, Authorization: `Bearer ${accessToken}`, "ngrok-skip-browser-warning": "1"},
       signal: controller.signal,
     });
     let body: ApiResponse<T> | ApiError | null = null;
@@ -82,13 +91,14 @@ export async function uploadDocument(
   accessToken: string,
   file: UploadFile,
   sourceType: DocumentSource,
-): Promise<DocumentSummary> {
+): Promise<DocumentSummary | CameraUploadResult> {
   if (!apiUrl) {
     throw new Error('Chưa cấu hình EXPO_PUBLIC_API_URL');
   }
   const form = new FormData();
-  // React Native FormData chấp nhận đối tượng {uri, name, type} cho tệp cục bộ.
-  form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+  // fetch toàn cục của Expo (expo/fetch) không nhận đối tượng {uri, name, type} kiểu React Native
+  // mà cần Blob/File, nên dùng File của expo-file-system để đọc tệp cục bộ.
+  form.append('file', new File(file.uri));
   form.append('sourceType', sourceType);
-  return request<DocumentSummary>('/api/v1/documents', accessToken, { method: 'POST', body: form }, 120_000);
+  return request<DocumentSummary | CameraUploadResult>('/api/v1/documents', accessToken, { method: 'POST', body: form }, 120_000);
 }
