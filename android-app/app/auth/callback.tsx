@@ -13,7 +13,7 @@ export default function AuthCallbackScreen() {
   const params = useLocalSearchParams<{ code?: string; error_code?: string }>();
   const { session } = useAuth();
   const [status, setStatus] = useState<Status>('verifying');
-  const [message, setMessage] = useState('Đang xác minh email, vui lòng chờ...');
+  const [message, setMessage] = useState('Đang xác thực tài khoản, vui lòng chờ...');
   const handled = useRef(false);
 
   useEffect(() => {
@@ -38,7 +38,7 @@ export default function AuthCallbackScreen() {
           return;
         }
         setStatus('success');
-        setMessage('Email đã được xác nhận. Đang đăng nhập...');
+        setMessage('Xác thực thành công. Đang đăng nhập...');
         router.replace('/(tabs)');
       } catch {
         fail('Không thể kết nối dịch vụ xác thực. Vui lòng kiểm tra mạng và thử lại.');
@@ -60,7 +60,7 @@ export default function AuthCallbackScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.title}>Xác minh email</Text>
+        <Text accessibilityRole="header" style={styles.title}>Xác thực tài khoản</Text>
         {status === 'verifying' && <ActivityIndicator size="large" color="#175ba6" />}
         <Text accessibilityLiveRegion="assertive" style={[styles.message, status === 'error' && styles.error]}>
           {message}

@@ -1,0 +1,200 @@
+/**
+ * Luồng camera-mode thống nhất (dây chuyền của doclayout/Scan chạy native):
+ *   1. detect trang (docdetect_v3 + Tracker, màn quét) -> chụp
+ *   2. nắn phẳng (đối chiếu khung Tracker) + dựng thẳng (PP-LCNet doc_ori) + bản "Rõ chữ"
+ *   3. bố cục (PP-DocLayout-M) + nhận dạng chữ tiếng Việt (Tesseract, khử bóng) + lưới bảng
+ *   4. ảnh cắt hình/biểu đồ/công thức/bảng -> server -> OpenAI mô tả
+ *   5. ghép đoạn, tách câu (compose.ts) + dựng nội dung theo thứ tự xuất hiện (structure.ts) -> lưu trên máy -> đọc.
+ * Ảnh trang gốc không rời khỏi máy.
+ */
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { File, Paths } from 'expo-file-system';
+import { DocScan, type PageAnalysis, type PreprocessResult } from '../../modules/docscan';
+import { describeImage, isBackendConfigured } from '../api';
+import {
+  deleteLocalCrop,
+  getLocalDocument,
+  mutateLocalDocument,
+  readLocalCrop,
+  saveCameraDocument,
+  type LocalDocument,
+  type StoredPageAnalysis,
+} from './localLibrary';
+import { buildStructuredPage, kindOfLabel, type OcrLine, type VisionResult } from './structure';
+import { applyVisionResults, descriptionsOf, pendingVision, VISION_KIND, visionEntry } from './visionStore';
+
+/**
+ * Cạnh dài tối đa của ảnh chụp trước khi nắn. Độ phân giải quyết định độ chính xác của Tesseract (doclayout/Scan đo:
+ * trang rộng 700 px sai ký tự tới 10%, 1350 px còn ≤ 0,5%), nên chỉ thu nhỏ ảnh quá lớn; bản nắn ra ≤ 2400 px.
+ */
+const MAX_SIDE = 4096;
+
+/** Áp dụng hướng EXIF và giới hạn kích thước; trả JPEG trong cache. */
+async function normalize(uri: string): Promise<string> {
+  const oriented = await manipulateAsync(uri, [], { compress: 0.95, format: SaveFormat.JPEG });
+  if (Math.max(oriented.width, oriented.height) <= MAX_SIDE) return oriented.uri;
+  const resize = oriented.width >= oriented.height ? { width: MAX_SIDE } : { height: MAX_SIDE };
+  const resized = await manipulateAsync(oriented.uri, [{ resize }], { compress: 0.92, format: SaveFormat.JPEG });
+  return resized.uri;
+}
+
+/** Khung Tracker lúc chụp: 8 số chuẩn hoá (TL, TR, BR, BL) trên khung phân tích có tỉ lệ rộng/cao `aspect`. */
+export type CaptureHint = { corners: number[]; aspect: number };
+
+/**
+ * Bước chụp: xoay đúng chiều EXIF, detect lại trang (đối chiếu khung Tracker nếu có), nắn phẳng, dựng thẳng theo
+ * hướng trang và tạo bản "Rõ chữ". Không thấy trang thì giữ nguyên ảnh (vẫn dựng thẳng).
+ */
+export async function preparePageImage(uri: string, hint?: CaptureHint | null): Promise<PreprocessResult> {
+  const normalized = await normalize(uri);
+  const stamp = Date.now();
+  const output = new File(Paths.cache, `trang-${stamp}.jpg`).uri;
+  const enhancedUri = new File(Paths.cache, `trang-${stamp}-ro-chu.jpg`).uri;
+  return DocScan.preprocessPhoto(normalized, output, {
+    enhancedUri,
+    hint: hint?.corners ?? null,
+    hintAspect: hint?.aspect ?? null,
+  });
+}
+
+export type ProcessStage = 'preparing' | 'analyzing' | 'describing' | 'saving';
+
+export type ProcessOptions = {
+  /** Ảnh đã được cắt sẵn (vừa chụp từ màn quét) thì bỏ qua bước tìm trang. */
+  alreadyPrepared?: boolean;
+  /** Token đăng nhập để gửi ảnh cắt (hình, biểu đồ, công thức, bảng) lên server mô tả; null = không gửi. */
+  accessToken?: string | null;
+  onStage?: (stage: ProcessStage) => void;
+};
+
+export type ProcessResult = {
+  document: LocalDocument;
+  /** Số vùng cần mô tả nhưng server không mô tả được (mất mạng, lỗi API) - đã dùng mô tả tạm. */
+  undescribed: number;
+};
+
+/** Số ảnh gửi lên server cùng lúc. */
+const VISION_CONCURRENCY = 3;
+
+/** Chạy các tác vụ với số lượng song song giới hạn, giữ thứ tự kết quả. */
+async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Gửi một ảnh cắt lên server (→ OpenAI); lỗi trả undefined (dùng mô tả tạm). */
+async function describeOne(accessToken: string, label: string, jpegBase64: string): Promise<VisionResult | undefined> {
+  try {
+    return await describeImage(accessToken, VISION_KIND[label], jpegBase64);
+  } catch (e) {
+    console.warn('[camera] Không mô tả được vùng', label, e instanceof Error ? e.message : e);
+    return undefined;
+  }
+}
+
+/** Mô tả các vùng cần mô tả bằng AI phía server; trả bản ghi lưu cho từng vùng (lỗi → pending + ảnh cắt). */
+async function describeRegions(analysis: PageAnalysis, accessToken: string | null | undefined) {
+  const crops = analysis.crops.filter((c) => VISION_KIND[c.label]);
+  const canSend = Boolean(accessToken) && isBackendConfigured;
+  const results = await mapLimited(crops, VISION_CONCURRENCY, (crop) =>
+    canSend ? describeOne(accessToken!, crop.label, crop.jpegBase64) : Promise.resolve(undefined));
+  const now = new Date();
+  const vision = crops.map((crop, i) => visionEntry(crop, results[i], now));
+  return { vision, failed: vision.filter((v) => v.status === 'pending').length };
+}
+
+/**
+ * Nhận dạng một ảnh trang và lưu thành tài liệu trên máy: cắt trang → bố cục + OCR (trên máy) → mô tả
+ * hình/biểu đồ/công thức/bảng (server) → dựng nội dung theo thứ tự xuất hiện → lưu (kèm mô tả ChatGPT và kết quả
+ * phân tích để dựng lại trang khi mô tả bổ sung).
+ */
+export async function processCameraImage(uri: string, options: ProcessOptions = {}): Promise<ProcessResult> {
+  let imageUri = uri;
+  let cropped = Boolean(options.alreadyPrepared);
+  if (!options.alreadyPrepared) {
+    options.onStage?.('preparing');
+    const prepared = await preparePageImage(uri);
+    imageUri = prepared.uri;
+    cropped = prepared.cropped;
+  }
+  options.onStage?.('analyzing');
+  const analysis = await DocScan.analyzePage(imageUri);
+  const lines: OcrLine[] = analysis.lines;
+  const hasContent = lines.length > 0 || analysis.regions.some((r) => kindOfLabel(r.label) !== null);
+  if (!hasContent) {
+    throw new Error('Không nhận ra nội dung nào trên ảnh. Hãy chụp lại gần hơn, đủ sáng và giữ chắc tay.');
+  }
+  if (analysis.crops.length > 0) options.onStage?.('describing');
+  const { vision, failed } = await describeRegions(analysis, options.accessToken);
+  options.onStage?.('saving');
+  const stored: StoredPageAnalysis = {
+    pageNumber: 1,
+    width: analysis.width,
+    height: analysis.height,
+    regions: analysis.regions,
+    lines,
+    tables: analysis.tables,
+  };
+  const descriptions = descriptionsOf(vision.map((v) => ({ ...v, cropFile: null })));
+  const document = await saveCameraDocument({
+    imageUri,
+    buildPage: (pageId) => buildStructuredPage({ ...stored, descriptions }, stored.pageNumber, pageId),
+    ocr: {
+      ms: Math.round(analysis.ms),
+      lines: lines.length,
+      cropped,
+      regions: analysis.regions.length,
+      undescribed: failed,
+    },
+    analysis: stored,
+    vision,
+  });
+  return { document, undescribed: failed };
+}
+
+const describing = new Set<string>();
+
+/**
+ * Mô tả lại các vùng của tài liệu trên máy chưa có mô tả ChatGPT (lúc chụp mất mạng / lỗi API / chưa đăng nhập),
+ * lưu mô tả mới và dựng lại trang từ kết quả phân tích đã lưu (không OCR lại). Trả số vùng vừa mô tả được.
+ */
+export async function describePendingRegions(documentId: string, accessToken: string | null | undefined): Promise<number> {
+  if (!accessToken || !isBackendConfigured || describing.has(documentId)) return 0;
+  describing.add(documentId);
+  try {
+    const doc = await getLocalDocument(documentId);
+    const pending = pendingVision(doc.vision);
+    if (!doc.analysis || pending.length === 0) return 0;
+    const results = new Map<number, VisionResult>();
+    await mapLimited(pending, VISION_CONCURRENCY, async (v) => {
+      const base64 = await readLocalCrop(documentId, v.cropFile!).catch(() => null);
+      const r = base64 ? await describeOne(accessToken, v.label, base64) : undefined;
+      if (r) results.set(v.regionIndex, r);
+    });
+    if (results.size === 0) return 0;
+    const freed = await mutateLocalDocument(documentId, (current) => {
+      if (!current.vision || !current.analysis) return [];
+      const files = applyVisionResults(current.vision, results, new Date());
+      const { pageNumber } = current.analysis;
+      current.pages = current.pages.map((page) =>
+        page.pageNumber === pageNumber
+          ? buildStructuredPage({ ...current.analysis!, descriptions: descriptionsOf(current.vision) }, pageNumber, page.pageId)
+          : page);
+      current.ocr = { ...current.ocr, undescribed: pendingVision(current.vision).length };
+      return files;
+    });
+    freed.forEach((f) => deleteLocalCrop(documentId, f));
+    return results.size;
+  } finally {
+    describing.delete(documentId);
+  }
+}

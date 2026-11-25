@@ -7,9 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { useProfile } from '../contexts/ProfileContext';
 import { updateMyProfile } from '../lib/api';
+import { MAX_RATE, MIN_RATE } from '../lib/reader/ReadingController';
 
-const MIN_SPEED = 0.5;
-const MAX_SPEED = 3;
+// Cùng giới hạn với bộ đọc (ReadingController), để tốc độ đã lưu luôn đọc được đúng như chọn.
+const MIN_SPEED = MIN_RATE;
+const MAX_SPEED = MAX_RATE;
 const STEP = 0.25;
 
 const clampSpeed = (value: number) => Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(value * 100) / 100));
@@ -93,7 +95,7 @@ export default function EditProfileScreen() {
                 onPress={() => setSpeed((s) => clampSpeed(s + STEP))}
               />
             </View>
-            <Text style={styles.hint}>Từ 0.50x (chậm) đến 3.00x (nhanh), mỗi lần chỉnh 0.25x.</Text>
+            <Text style={styles.hint}>Từ 0.50x (chậm) đến 2.50x (nhanh), mỗi lần chỉnh 0.25x.</Text>
           </View>
 
           {error && <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}

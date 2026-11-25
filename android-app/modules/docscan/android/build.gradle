@@ -1,0 +1,68 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.pbl6.reader'
+version = '1.0.0'
+
+def reactNativeArchitectures() {
+  def value = rootProject.getProperties().get("reactNativeArchitectures")
+  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+}
+
+android {
+  namespace "expo.modules.docscan"
+
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+
+    externalNativeBuild {
+      cmake {
+        cppFlags "-frtti -fexceptions"
+        arguments "-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+        abiFilters(*reactNativeArchitectures())
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path "CMakeLists.txt"
+    }
+  }
+
+  buildFeatures {
+    prefab true
+  }
+
+  // Model ONNX phải được giữ nguyên (không nén) để đọc nhanh từ assets.
+  androidResources {
+    noCompress += ["onnx", "traineddata"]
+  }
+
+  packaging {
+    jniLibs {
+      // Do app (react-android) và AAR org.opencv:opencv cung cấp, không đóng gói lần hai.
+      excludes += [
+        "**/libc++_shared.so",
+        "**/libopencv_java4.so"
+      ]
+    }
+  }
+}
+
+dependencies {
+  // OpenCV Android chính thức: có prefab cho CMake và LSD trong imgproc (docdetect_v3 cần).
+  implementation 'org.opencv:opencv:4.12.0'
+  // Chạy model bố cục (PP-DocLayout) và hướng trang (PP-LCNet doc_ori) dạng ONNX.
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+  // Nhận dạng chữ tiếng Việt: Tesseract 5 (LSTM) như doclayout/Scan, bản native cho Android.
+  implementation 'com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.8.0'
+}
+
+repositories {
+  // Tesseract4Android chỉ phát hành trên JitPack.
+  maven { url 'https://jitpack.io' }
+}

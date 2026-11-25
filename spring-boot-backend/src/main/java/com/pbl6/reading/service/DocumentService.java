@@ -1,15 +1,14 @@
 package com.pbl6.reading.service;
 
-import com.pbl6.reading.dto.CameraUploadResponse;
 import com.pbl6.reading.dto.DocumentResponse;
+import com.pbl6.reading.dto.UploadResponse;
 import com.pbl6.reading.entity.Document;
-import com.pbl6.reading.entity.DocumentPage;
 import com.pbl6.reading.entity.ProcessingJob;
 import com.pbl6.reading.integration.storage.FileStorage;
+import com.pbl6.reading.integration.storage.StorageException;
 import com.pbl6.reading.integration.storage.StoredFile;
 import com.pbl6.reading.entity.enums.DocumentSource;
 import com.pbl6.reading.exception.InvalidUploadException;
-import com.pbl6.reading.repository.DocumentPageRepository;
 import com.pbl6.reading.repository.DocumentRepository;
 import com.pbl6.reading.repository.ProcessingJobRepository;
 import com.pbl6.reading.repository.ProfileRepository;
@@ -21,9 +20,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,117 +34,51 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 @Profile("connected")
 public class DocumentService {
-    private static final Map<String, String> EXTENSION_BY_MIME = Map.of(
-        "image/jpeg", "jpg",
-        "image/png", "png",
-        "application/pdf", "pdf");
+    private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
+    private static final String PDF_MIME = "application/pdf";
 
     private final DocumentRepository documentRepository;
     private final ProfileRepository profileRepository;
-    private final DocumentPageRepository pageRepository;
     private final ProcessingJobRepository jobRepository;
     private final FileStorage fileStorage;
     private final Path storageRoot;
+    private final ApplicationEventPublisher eventPublisher;
 
     public DocumentService(DocumentRepository documentRepository, ProfileRepository profileRepository,
-            DocumentPageRepository pageRepository, ProcessingJobRepository jobRepository,
-            FileStorage fileStorage, @Value("${app.storage.root}") String storageRoot) {
+            ProcessingJobRepository jobRepository, FileStorage fileStorage, @Value("${app.storage.root}") String storageRoot,
+            ApplicationEventPublisher eventPublisher) {
         this.documentRepository = documentRepository;
         this.profileRepository = profileRepository;
-        this.pageRepository = pageRepository;
         this.jobRepository = jobRepository;
         this.fileStorage = fileStorage;
         this.storageRoot = Path.of(storageRoot).toAbsolutePath().normalize();
+        this.eventPublisher = eventPublisher;
     }
 
-    private record Validated(String mimeType, String extension) {
-    }
-
-    private Validated validate(MultipartFile file, DocumentSource sourceType) {
+    /**
+     * Backend chỉ nhận PDF. Ảnh chụp (camera-mode) được phát hiện trang, OCR và lưu ngay trên điện thoại,
+     * không còn được tải lên.
+     */
+    private void validate(MultipartFile file, DocumentSource sourceType) {
+        if (sourceType != DocumentSource.pdf) {
+            throw new InvalidUploadException("Ảnh chụp được xử lý ngay trên điện thoại; máy chủ chỉ nhận tệp PDF");
+        }
         if (file == null || file.isEmpty()) {
             throw new InvalidUploadException("Tệp tải lên đang trống");
         }
         String mimeType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
-        String extension = EXTENSION_BY_MIME.get(mimeType);
-        if (extension == null) {
-            throw new InvalidUploadException("Chỉ hỗ trợ ảnh JPEG, PNG hoặc tệp PDF");
+        if (!PDF_MIME.equals(mimeType)) {
+            throw new InvalidUploadException("Chỉ hỗ trợ tệp PDF");
         }
-        boolean isPdf = "pdf".equals(extension);
-        if (isPdf && sourceType != DocumentSource.pdf) {
-            throw new InvalidUploadException("Tệp PDF phải có nguồn là pdf");
-        }
-        if (!isPdf && sourceType != DocumentSource.camera) {
-            throw new InvalidUploadException("Ảnh phải có nguồn là camera");
-        }
-        verifySignature(file, extension);
-        return new Validated(mimeType, extension);
+        verifyPdfSignature(file);
     }
 
     @Transactional
-    public CameraUploadResponse uploadCamera(UUID ownerId, MultipartFile file) {
-        Validated validated = validate(file, DocumentSource.camera);
-        byte[] content;
-        try {
-            content = file.getBytes();
-        } catch (IOException exception) {
-            throw new InvalidUploadException("Không đọc được tệp tải lên");
-        }
+    public UploadResponse upload(UUID ownerId, MultipartFile file, DocumentSource sourceType) {
+        validate(file, sourceType);
 
-        Document document = new Document();
-        document.setOwner(profileRepository.getReferenceById(ownerId));
-        document.setTitle(buildTitle(file.getOriginalFilename()));
-        document.setSourceType(DocumentSource.camera);
-        document.setOriginalFileName(sanitizeName(file.getOriginalFilename()));
-        document.setMimeType(validated.mimeType());
-        document.setPageCount(1);
-        document = documentRepository.saveAndFlush(document);
-
-        StoredFile stored = fileStorage.upload(content, document.getId() + "-p1");
-        Path directory = storageRoot.resolve("documents").resolve("camera-mode")
-            .resolve(document.getId().toString()).normalize();
-        Path target = directory.resolve("page-1." + validated.extension());
-        try {
-            if (!target.startsWith(storageRoot)) {
-                throw new InvalidUploadException("Đường dẫn lưu tệp không hợp lệ");
-            }
-            Files.createDirectories(directory);
-            Files.write(target, content);
-
-            document.setFileUrl(stored.url());
-            document.setCloudinaryPublicId(stored.publicId());
-            documentRepository.save(document);
-
-            DocumentPage page = new DocumentPage();
-            page.setDocument(document);
-            page.setPageNumber(1);
-            page.setImageUrl(stored.url());
-            page = pageRepository.save(page);
-
-            ProcessingJob job = new ProcessingJob();
-            job.setDocument(document);
-            job.setPage(page);
-            job.setJobType("ocr");
-            job = jobRepository.save(job);
-            return new CameraUploadResponse(document.getId(), page.getId(), job.getId(), document.getStatus());
-        } catch (IOException exception) {
-            cleanupAfterFailure(directory, stored);
-            throw new UncheckedIOException("Không thể lưu tệp tải lên", exception);
-        } catch (RuntimeException exception) {
-            cleanupAfterFailure(directory, stored);
-            throw exception;
-        }
-    }
-
-    private void cleanupAfterFailure(Path directory, StoredFile stored) {
-        FileSystemUtils.deleteRecursively(directory.toFile());
-        fileStorage.delete(stored.publicId());
-    }
-
-    @Transactional
-    public DocumentResponse upload(UUID ownerId, MultipartFile file, DocumentSource sourceType) {
-        Validated validated = validate(file, sourceType);
-        String mimeType = validated.mimeType();
-        String extension = validated.extension();
+        String mimeType = PDF_MIME;
+        String extension = "pdf";
 
         Document document = new Document();
         document.setOwner(profileRepository.getReferenceById(ownerId));
@@ -167,8 +102,24 @@ public class DocumentService {
             FileSystemUtils.deleteRecursively(directory.toFile());
             throw new UncheckedIOException("Không thể lưu tệp tải lên", exception);
         }
+        // Bản local luôn được giữ vì AI service đọc PDF từ STORAGE_ROOT; Cloudinary lưu bản sao và ảnh từng trang.
         document.setFileUrl(storageRoot.relativize(target).toString().replace('\\', '/'));
-        return toResponse(documentRepository.save(document));
+        try {
+            StoredFile stored = fileStorage.upload(Files.readAllBytes(target), document.getId() + "-pdf");
+            document.setFileUrl(stored.url());
+            document.setCloudinaryPublicId(stored.publicId());
+        } catch (StorageException | IOException exception) {
+            log.warn("Không lưu được PDF {} lên Cloudinary, dùng bản local: {}", document.getId(),
+                exception.getMessage());
+        }
+        document = documentRepository.save(document);
+
+        ProcessingJob job = new ProcessingJob();
+        job.setDocument(document);
+        job.setJobType("pdf_parse");
+        job = jobRepository.save(job);
+        eventPublisher.publishEvent(new DocumentUploadedEvent(document.getId(), job.getId()));
+        return new UploadResponse(document.getId(), null, job.getId(), document.getStatus());
     }
 
     @Transactional(readOnly = true)
@@ -178,20 +129,15 @@ public class DocumentService {
             .toList();
     }
 
-    private void verifySignature(MultipartFile file, String extension) {
-        byte[] head = new byte[8];
+    private void verifyPdfSignature(MultipartFile file) {
+        byte[] head = new byte[4];
         int read;
         try (InputStream in = file.getInputStream()) {
             read = in.readNBytes(head, 0, head.length);
         } catch (IOException exception) {
             throw new InvalidUploadException("Không đọc được tệp tải lên");
         }
-        boolean valid = switch (extension) {
-            case "pdf" -> read >= 4 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F';
-            case "jpg" -> read >= 3 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8 && (head[2] & 0xFF) == 0xFF;
-            case "png" -> read >= 8 && (head[0] & 0xFF) == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G';
-            default -> false;
-        };
+        boolean valid = read >= 4 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F';
         if (!valid) {
             throw new InvalidUploadException("Nội dung tệp không khớp với định dạng khai báo");
         }

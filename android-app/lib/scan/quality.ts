@@ -1,5 +1,5 @@
 import { THRESHOLDS } from './thresholds';
-import type { FrameMetrics, Geometry, Point, QualityResult, Quad } from './types';
+import type { Direction, FrameMetrics, Geometry, Point, QualityResult, Quad } from './types';
 
 export function polygonArea(points: Point[]): number {
   let sum = 0;
@@ -55,18 +55,38 @@ export function computeGeometry(quad: Quad, aspect = 9 / 16): Geometry {
 }
 
 /**
- * Đánh giá một khung hình theo thứ tự ưu tiên: không có trang, thiếu sáng, nhoè,
- * khoảng cách, lệch tâm, nghiêng, méo phối cảnh. Chỉ trả READY khi mọi điều kiện đều đạt.
+ * Hướng cần dịch điện thoại khi trang chạm mép khung: trang tràn ra mép nào thì dịch điện thoại về
+ * phía đó. Trả null nếu không góc nào sát mép.
+ */
+export function cutOffDirection(quad: Quad, margin: number = THRESHOLDS.edgeMargin): Direction | null {
+  const xs = quad.map((p) => p.x);
+  const ys = quad.map((p) => p.y);
+  const gaps: [Direction, number][] = [
+    ['left', Math.min(...xs)],
+    ['right', 1 - Math.max(...xs)],
+    ['up', Math.min(...ys)],
+    ['down', 1 - Math.max(...ys)],
+  ];
+  const touching = gaps.filter(([, gap]) => gap < margin).sort((a, b) => a[1] - b[1]);
+  return touching.length > 0 ? touching[0][0] : null;
+}
+
+/**
+ * Đánh giá một khung hình theo thứ tự ưu tiên: camera bị che, không có trang, thiếu sáng, nhoè,
+ * khoảng cách, trang bị cắt, lệch tâm, nghiêng, méo phối cảnh. Chỉ trả READY khi mọi điều kiện đều đạt.
  */
 export function evaluateQuality(metrics: FrameMetrics, aspect = 9 / 16): QualityResult {
   const { quad, brightness, sharpness } = metrics;
-  if (!quad) return { state: 'NO_PAGE' };
+  if (!quad) return { state: metrics.blocked ? 'BLOCKED' : 'NO_PAGE' };
   if (brightness < THRESHOLDS.minBrightness) return { state: 'TOO_DARK' };
   if (sharpness < THRESHOLDS.minSharpness) return { state: 'BLUR' };
 
   const coverage = polygonArea(quad);
   if (coverage < THRESHOLDS.minCoverage) return { state: 'TOO_FAR' };
   if (coverage > THRESHOLDS.maxCoverage) return { state: 'TOO_CLOSE' };
+
+  const cut = cutOffDirection(quad);
+  if (cut) return { state: 'CUT_OFF', direction: cut };
 
   const center = centroid(quad);
   const dx = center.x - 0.5;

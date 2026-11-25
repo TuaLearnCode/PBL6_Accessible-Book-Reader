@@ -2,7 +2,7 @@ package com.pbl6.reading.exception;
 
 import com.pbl6.reading.dto.ApiError;
 import com.pbl6.reading.dto.FieldViolation;
-import com.pbl6.reading.integration.storage.StorageException;
+import com.pbl6.reading.integration.ai.AiServiceException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -54,17 +54,23 @@ public class GlobalExceptionHandler {
             ApiError.of(404, "RESOURCE_NOT_FOUND", exception.getMessage(), request.getRequestURI()));
     }
 
+    @ExceptionHandler(ConflictException.class)
+    ResponseEntity<ApiError> handleConflictState(ConflictException exception, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT,
+            ApiError.of(409, "CONFLICT", exception.getMessage(), request.getRequestURI()));
+    }
+
     @ExceptionHandler(InvalidUploadException.class)
     ResponseEntity<ApiError> handleInvalidUpload(InvalidUploadException exception, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST,
             ApiError.of(400, "INVALID_UPLOAD", exception.getMessage(), request.getRequestURI()));
     }
 
-    @ExceptionHandler(StorageException.class)
-    ResponseEntity<ApiError> handleStorage(StorageException exception, HttpServletRequest request) {
-        log.error("Storage error", exception);
+    @ExceptionHandler(AiServiceException.class)
+    ResponseEntity<ApiError> handleAiService(AiServiceException exception, HttpServletRequest request) {
+        log.error("AI service error", exception);
         return error(HttpStatus.BAD_GATEWAY,
-            ApiError.of(502, "STORAGE_ERROR", exception.getMessage(), request.getRequestURI()));
+            ApiError.of(502, "AI_SERVICE_ERROR", "Dịch vụ AI tạm thời không phản hồi", request.getRequestURI()));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

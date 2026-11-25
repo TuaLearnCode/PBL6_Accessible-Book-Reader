@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments :: pagehead('Chi tiết tài liệu')}"></head>
+<body>
+<header th:replace="~{admin/fragments :: topnav('documents')}"></header>
+<main class="container">
+
+  <p><a th:href="@{/admin/documents}">&laquo; Danh sách tài liệu</a></p>
+  <h1 th:text="${detail.document.title}">Tên tài liệu</h1>
+  <div th:replace="~{admin/fragments :: flash}"></div>
+
+  <div class="two-col">
+    <section class="card" aria-labelledby="doc-title">
+      <h2 id="doc-title" class="flush-top">Thông tin</h2>
+      <dl class="kv">
+        <dt>Mã tài liệu</dt><dd class="mono" th:text="${detail.document.id}">id</dd>
+        <dt>Chủ sở hữu</dt>
+        <dd><a th:href="@{/admin/users/{id}(id=${detail.document.ownerId})}" th:text="${@adminFormat.orDash(detail.document.ownerEmail)}">email</a></dd>
+        <dt>Nguồn</dt><dd th:text="${@adminFormat.label(detail.document.sourceType)}">pdf</dd>
+        <dt>Loại PDF</dt><dd th:text="${detail.document.pdfKind != null} ? ${@adminFormat.label(detail.document.pdfKind)} : '—'">--</dd>
+        <dt>Trạng thái</dt>
+        <dd><span class="badge" th:classappend="${@adminFormat.badge(detail.document.status)}" th:text="${@adminFormat.label(detail.document.status)}">status</span></dd>
+        <dt>Số trang</dt><dd th:text="${detail.document.pageCount != null} ? ${detail.document.pageCount} : '—'">--</dd>
+        <dt>Ngày tải lên</dt><dd th:text="${@adminFormat.time(detail.document.createdAt)}">--</dd>
+        <dt>Cập nhật</dt><dd th:text="${@adminFormat.time(detail.document.updatedAt)}">--</dd>
+        <dt>Lỗi</dt><dd th:text="${@adminFormat.orDash(detail.document.errorMessage)}">--</dd>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="delete-title">
+      <h2 id="delete-title" class="flush-top">Xóa dữ liệu</h2>
+      <p>Xóa tài liệu cùng toàn bộ trang, phần tử, phiên đọc và file trên Cloudinary / thư mục lưu trữ. Không thể hoàn tác.</p>
+      <form method="post" th:action="@{/admin/documents/{id}/delete(id=${detail.document.id})}"
+            data-confirm="Xóa vĩnh viễn tài liệu này và toàn bộ dữ liệu liên quan?">
+        <button type="submit" class="btn danger">Xóa tài liệu</button>
+      </form>
+    </section>
+  </div>
+
+  <h2>Trạng thái từng trang</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th class="num">Trang</th><th>Trạng thái</th><th>Lỗi</th></tr></thead>
+      <tbody>
+        <tr th:each="p : ${detail.pages}">
+          <td class="num" th:text="${p.pageNumber}">1</td>
+          <td><span class="badge" th:classappend="${@adminFormat.badge(p.status)}" th:text="${@adminFormat.label(p.status)}">status</span></td>
+          <td class="break" th:text="${@adminFormat.orDash(p.errorMessage)}">--</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(detail.pages)}"><td colspan="3" class="empty">Chưa có trang nào được tạo.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Job xử lý</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tạo lúc</th><th>Loại</th><th>Trạng thái</th><th class="num">Lần thử</th><th>Thời gian</th><th>Lỗi</th><th>Request</th></tr></thead>
+      <tbody>
+        <tr th:each="j : ${detail.jobs}">
+          <td th:text="${@adminFormat.time(j.createdAt)}">--</td>
+          <td th:text="${j.jobType}">pdf_parse</td>
+          <td><span class="badge" th:classappend="${@adminFormat.badge(j.status)}" th:text="${@adminFormat.label(j.status)}">status</span></td>
+          <td class="num" th:text="${j.attemptCount}">0</td>
+          <td th:text="${@adminFormat.duration(j.durationMs)}">--</td>
+          <td class="break" th:text="${@adminFormat.orDash(j.errorMessage)}">--</td>
+          <td class="mono" th:text="${@adminFormat.orDash(j.requestId)}">--</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(detail.jobs)}"><td colspan="7" class="empty">Chưa có job.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

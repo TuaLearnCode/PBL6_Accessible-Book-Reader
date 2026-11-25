@@ -35,4 +35,5 @@ public class ReadingSession {
     @CreationTimestamp @Column(name = "started_at", nullable = false, updatable = false) private Instant startedAt;
     @CreationTimestamp @Column(name = "last_accessed_at", nullable = false) private Instant lastAccessedAt;
     @Column(name = "ended_at") private Instant endedAt;
+    @Column(name = "reading_seconds", nullable = false) private Integer readingSeconds = 0;
 }

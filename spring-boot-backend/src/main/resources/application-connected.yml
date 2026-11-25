@@ -24,6 +24,8 @@ security:
     issuer: ${SUPABASE_URL}/auth/v1
     jwk-set-uri: ${SUPABASE_JWKS_URL}
     audience: ${SUPABASE_JWT_AUDIENCE:authenticated}
+    # Khóa anon/publishable (công khai) để web Admin đăng nhập bằng email/mật khẩu qua Supabase Auth
+    anon-key: ${SUPABASE_ANON_KEY:}
 
 app:
   cloudinary:
@@ -31,3 +33,7 @@ app:
     api-key: ${CLOUDINARY_API_KEY:}
     api-secret: ${CLOUDINARY_API_SECRET:}
     folder: ${CLOUDINARY_FOLDER:pbl6/pages}
+  ai:
+    base-url: ${AI_SERVICE_URL:http://127.0.0.1:8000}
+    token: ${AI_SERVICE_TOKEN:}
+    read-timeout-ms: ${AI_READ_TIMEOUT_MS:300000}

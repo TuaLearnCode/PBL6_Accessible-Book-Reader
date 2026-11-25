@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments :: pagehead('Xử lý AI')}"></head>
+<body>
+<header th:replace="~{admin/fragments :: topnav('jobs')}"></header>
+<main class="container">
+
+  <h1>Theo dõi xử lý AI</h1>
+  <form class="filters" method="get" th:action="@{/admin/ai/jobs}">
+    <label>Trạng thái
+      <select name="status">
+        <option value="">Tất cả</option>
+        <option th:each="s : ${statuses}" th:value="${s}" th:text="${@adminFormat.label(s)}" th:selected="${s == status}"></option>
+      </select>
+    </label>
+    <input type="hidden" name="documentId" th:if="${documentId != null}" th:value="${documentId}">
+    <button class="btn" type="submit">Lọc</button>
+    <a class="btn secondary" th:href="@{/admin/ai/jobs}">Xóa lọc</a>
+  </form>
+  <p th:if="${documentId != null}">Đang lọc theo tài liệu
+    <a th:href="@{/admin/documents/{id}(id=${documentId})}" class="mono" th:text="${@adminFormat.shortId(documentId)}">id</a>.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Tạo lúc</th><th>Tài liệu</th><th>Loại</th><th>Trạng thái</th><th class="num">Lần thử</th><th>Thời gian</th><th>Lỗi</th><th>Request</th></tr>
+      </thead>
+      <tbody>
+        <tr th:each="j : ${jobs.content}">
+          <td th:text="${@adminFormat.time(j.createdAt)}">--</td>
+          <td><a th:href="@{/admin/documents/{id}(id=${j.documentId})}" th:text="${j.documentTitle}">Tài liệu</a></td>
+          <td th:text="${j.jobType}">pdf_parse</td>
+          <td><span class="badge" th:classappend="${@adminFormat.badge(j.status)}" th:text="${@adminFormat.label(j.status)}">status</span></td>
+          <td class="num" th:text="${j.attemptCount}">0</td>
+          <td th:text="${@adminFormat.duration(j.durationMs)}">--</td>
+          <td class="break" th:text="${@adminFormat.orDash(j.errorMessage)}">--</td>
+          <td class="mono" th:text="${@adminFormat.orDash(j.requestId)}">--</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(jobs.content)}"><td colspan="8" class="empty">Không có job phù hợp.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div th:replace="~{admin/fragments :: pager(${pager})}"></div>
+</main>
+</body>
+</html>

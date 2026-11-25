@@ -29,21 +29,21 @@ public class CloudinaryFileStorage implements FileStorage {
             : new Cloudinary(ObjectUtils.asMap(
                 "cloud_name", cloudName, "api_key", apiKey, "api_secret", apiSecret, "secure", true));
         if (this.cloudinary == null) {
-            log.warn("Cloudinary chưa được cấu hình: upload ảnh camera sẽ bị từ chối");
+            log.warn("Cloudinary chưa được cấu hình: PDF chỉ được lưu bản local");
         }
     }
 
     @Override
     public StoredFile upload(byte[] content, String publicId) {
         if (cloudinary == null) {
-            throw new StorageException("Dịch vụ lưu trữ ảnh chưa được cấu hình");
+            throw new StorageException("Dịch vụ lưu trữ Cloudinary chưa được cấu hình");
         }
         try {
             Map<?, ?> result = cloudinary.uploader().upload(content, ObjectUtils.asMap(
                 "folder", folder, "public_id", publicId, "resource_type", "image", "overwrite", true));
             return new StoredFile((String) result.get("secure_url"), (String) result.get("public_id"));
         } catch (IOException | RuntimeException exception) {
-            throw new StorageException("Không thể tải ảnh lên dịch vụ lưu trữ", exception);
+            throw new StorageException("Không thể tải tệp lên dịch vụ lưu trữ", exception);
         }
     }
 

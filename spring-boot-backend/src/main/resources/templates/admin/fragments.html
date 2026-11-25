@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="pagehead(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' · Quản trị PBL6'">Quản trị PBL6</title>
+  <link rel="stylesheet" th:href="@{/admin/assets/admin.css}">
+  <script th:src="@{/admin/assets/admin.js}" defer></script>
+</head>
+<body>
+
+<header class="topbar" th:fragment="topnav(active)">
+  <a class="brand" th:href="@{/admin}">PBL6 · Quản trị</a>
+  <nav aria-label="Menu quản trị">
+    <a th:href="@{/admin}" th:attr="aria-current=${active == 'dashboard'} ? 'page' : null">Tổng quan</a>
+    <a th:href="@{/admin/users}" th:attr="aria-current=${active == 'users'} ? 'page' : null">Người dùng</a>
+    <a th:href="@{/admin/documents}" th:attr="aria-current=${active == 'documents'} ? 'page' : null">Tài liệu</a>
+    <a th:href="@{/admin/ai/jobs}" th:attr="aria-current=${active == 'jobs'} ? 'page' : null">Xử lý AI</a>
+    <a th:href="@{/admin/logs}" th:attr="aria-current=${active == 'logs'} ? 'page' : null">Nhật ký</a>
+  </nav>
+  <div class="who" th:if="${admin != null}">
+    <span th:text="${admin.email}">admin@example.com</span>
+    <form th:action="@{/admin/logout}" method="post">
+      <button type="submit" class="btn secondary small">Đăng xuất</button>
+    </form>
+  </div>
+</header>
+
+<div th:fragment="flash">
+  <div class="flash success" role="status" th:if="${success}" th:text="${success}"></div>
+  <div class="flash error" role="alert" th:if="${error}" th:text="${error}"></div>
+</div>
+
+<nav class="pager" aria-label="Phân trang" th:fragment="pager(pager)" th:if="${pager.totalPages > 1}">
+  <a th:href="@{${pager.base + (pager.page - 1)}}" th:classappend="${pager.first} ? 'disabled'" rel="prev">&laquo; Trước</a>
+  <span>Trang <span th:text="${pager.humanPage()}">1</span> / <span th:text="${pager.totalPages}">1</span>
+    (<span th:text="${pager.totalElements}">0</span> mục)</span>
+  <a th:href="@{${pager.base + (pager.page + 1)}}" th:classappend="${pager.last} ? 'disabled'" rel="next">Sau &raquo;</a>
+</nav>
+
+</body>
+</html>

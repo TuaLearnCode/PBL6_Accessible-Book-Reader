@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "D:/4YEARINDUT/GRADE7/PBL6/APP/native/docdetect"
+    "cmake.sourceDirectory": "D:/4YEARINDUT/GRADE7/PBL6/APP/native/docdetect",
+    "java.compile.nullAnalysis.mode": "disabled"
 }

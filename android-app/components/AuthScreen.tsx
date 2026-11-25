@@ -16,6 +16,7 @@ import type { AuthError } from '@supabase/supabase-js';
 import { useAuth } from '../contexts/AuthContext';
 import { getAuthCallbackUrl } from '../lib/auth-callback';
 import { getAuthErrorMessage } from '../lib/auth-errors';
+import { signInWithGoogle } from '../lib/google-auth';
 import { PASSWORD_HINT, validateNewPassword } from '../lib/password';
 import { supabase, supabaseConfigurationError } from '../lib/supabase';
 
@@ -90,6 +91,23 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
         }
         router.replace('/(tabs)');
       }
+    } catch {
+      setErrorMessage('Không thể kết nối dịch vụ xác thực. Vui lòng kiểm tra mạng và thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function signInGoogle() {
+    setErrorMessage(null);
+    if (supabaseConfigurationError) {
+      setErrorMessage(supabaseConfigurationError);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await signInWithGoogle();
+      if (!result.ok) setErrorMessage(result.message);
     } catch {
       setErrorMessage('Không thể kết nối dịch vụ xác thực. Vui lòng kiểm tra mạng và thử lại.');
     } finally {
@@ -188,6 +206,21 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
               {submitting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>{actionLabel}</Text>}
             </Pressable>
 
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đăng nhập bằng Google"
+              accessibilityHint="Mở trang xác thực của Google để đăng nhập hoặc tạo tài khoản"
+              disabled={submitting}
+              onPress={signInGoogle}
+              style={({ pressed }) => [
+                styles.googleButton,
+                pressed && !submitting && styles.googlePressed,
+                submitting && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.googleText}>Đăng nhập bằng Google</Text>
+            </Pressable>
+
             {!isSignUp && (
               <Pressable
                 accessibilityRole="link"
@@ -251,6 +284,9 @@ const styles = StyleSheet.create({
   buttonPressed: { backgroundColor: '#10467f' },
   buttonDisabled: { opacity: 0.65 },
   buttonText: { color: '#ffffff', fontSize: 18, fontWeight: '700' },
+  googleButton: { alignItems: 'center', backgroundColor: '#ffffff', borderColor: '#175ba6', borderRadius: 10, borderWidth: 2, justifyContent: 'center', minHeight: 54, marginTop: 12, paddingHorizontal: 18 },
+  googlePressed: { backgroundColor: '#e8f1fb' },
+  googleText: { color: '#17365d', fontSize: 18, fontWeight: '700' },
   linkButton: { alignItems: 'center', minHeight: 48, justifyContent: 'center', marginTop: 12 },
   linkText: { color: '#175ba6', fontSize: 16, fontWeight: '600', textDecorationLine: 'underline' },
 });

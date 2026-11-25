@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments :: pagehead('Chi tiết người dùng')}"></head>
+<body>
+<header th:replace="~{admin/fragments :: topnav('users')}"></header>
+<main class="container">
+
+  <p><a th:href="@{/admin/users}">&laquo; Danh sách người dùng</a></p>
+  <h1 th:text="${@adminFormat.orDash(detail.profile.fullName)}">Họ tên</h1>
+  <p class="subtitle" th:text="${@adminFormat.orDash(detail.profile.email)}">email</p>
+  <div th:replace="~{admin/fragments :: flash}"></div>
+
+  <div class="two-col">
+    <section class="card" aria-labelledby="info-title">
+      <h2 id="info-title" class="flush-top">Tài khoản</h2>
+      <dl class="kv">
+        <dt>Mã người dùng</dt><dd class="mono" th:text="${detail.profile.id}">id</dd>
+        <dt>Vai trò</dt><dd th:text="${@adminFormat.label(detail.profile.role)}">role</dd>
+        <dt>Trạng thái</dt>
+        <dd><span class="badge" th:classappend="${@adminFormat.badge(detail.profile.status)}" th:text="${@adminFormat.label(detail.profile.status)}">status</span></dd>
+        <dt>Tốc độ đọc mặc định</dt><dd th:text="${detail.profile.readingSpeed} + '×'">1×</dd>
+        <dt>Ngày tạo</dt><dd th:text="${@adminFormat.time(detail.profile.createdAt)}">--</dd>
+        <dt>Số tài liệu</dt><dd th:text="${detail.documentCount}">0</dd>
+        <dt>Số phiên đọc</dt><dd th:text="${detail.readingSessionCount}">0</dd>
+        <dt>Tổng thời gian đọc</dt><dd th:text="${@adminFormat.readingTime(detail.readingSeconds)}">--</dd>
+        <dt>Đọc gần nhất</dt><dd th:text="${@adminFormat.time(detail.lastReadAt)}">--</dd>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="status-title">
+      <h2 id="status-title" class="flush-top">Khóa / kích hoạt tài khoản</h2>
+      <p th:if="${detail.profile.status.name() == 'active'}">Khóa tài khoản sẽ chặn mọi API của người dùng này ngay ở yêu cầu kế tiếp.</p>
+      <p th:if="${detail.profile.status.name() == 'locked'}">Tài khoản đang bị khóa. Kích hoạt lại để người dùng đăng nhập được.</p>
+      <form class="inline-form" method="post" th:action="@{/admin/users/{id}/status(id=${detail.profile.id})}"
+            th:attr="data-confirm=${detail.profile.status.name() == 'active'} ? 'Khóa tài khoản này?' : 'Kích hoạt lại tài khoản này?'">
+        <input type="hidden" name="status" th:value="${detail.profile.status.name() == 'active'} ? 'locked' : 'active'">
+        <label for="reason">Lý do (tùy chọn, được ghi vào nhật ký)</label>
+        <textarea id="reason" name="reason" maxlength="300"></textarea>
+        <div>
+          <button type="submit" class="btn danger" th:if="${detail.profile.status.name() == 'active'}">Khóa tài khoản</button>
+          <button type="submit" class="btn" th:if="${detail.profile.status.name() == 'locked'}">Kích hoạt lại</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <h2>Lịch sử đọc</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tài liệu</th><th>Trạng thái đọc</th><th class="num">Trang dừng</th><th>Tổng thời gian đọc</th><th>Đọc gần nhất</th></tr></thead>
+      <tbody>
+        <tr th:each="h : ${history}">
+          <td><a th:href="@{/admin/documents/{id}(id=${h.documentId})}" th:text="${h.title}">Tài liệu</a></td>
+          <td><span class="badge" th:classappend="${@adminFormat.badge(h.status)}" th:text="${h.status.name() == 'completed'} ? 'Đã đọc xong' : ${@adminFormat.label(h.status)}">status</span></td>
+          <td class="num" th:text="${h.pageNumber != null} ? ${h.pageNumber} : '—'">--</td>
+          <td th:text="${@adminFormat.readingTime(h.readingSeconds)}">--</td>
+          <td th:text="${@adminFormat.time(h.lastAccessedAt)}">--</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(history)}"><td colspan="5" class="empty">Chưa có lịch sử đọc.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Tài liệu gần đây</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tên</th><th>Nguồn</th><th>Trạng thái</th><th class="num">Số trang</th><th>Ngày tải lên</th></tr></thead>
+      <tbody>
+        <tr th:each="d : ${documents}">
+          <td><a th:href="@{/admin/documents/{id}(id=${d.id})}" th:text="${d.title}">Tài liệu</a></td>
+          <td th:text="${@adminFormat.label(d.sourceType)}">pdf</td>
+          <td><span class="badge" th:classappend="${@adminFormat.badge(d.status)}" th:text="${@adminFormat.label(d.status)}">status</span></td>
+          <td class="num" th:text="${d.pageCount != null} ? ${d.pageCount} : '—'">--</td>
+          <td th:text="${@adminFormat.time(d.createdAt)}">--</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(documents)}"><td colspan="5" class="empty">Chưa có tài liệu.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p th:if="${detail.documentCount > 10}"><a th:href="@{/admin/documents(ownerId=${detail.profile.id})}">Xem tất cả tài liệu của người dùng này</a></p>
+</main>
+</body>
+</html>

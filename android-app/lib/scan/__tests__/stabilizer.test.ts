@@ -50,33 +50,14 @@ describe('computeGeometry', () => {
 });
 
 describe('stabilizer', () => {
-  it('EMA hội tụ dần về vị trí mới thay vì nhảy', () => {
+  it('EMA làm mượt độ sáng/độ nét, giữ nguyên khung đã được Tracker lọc', () => {
     const s = createStabilizer(0.5);
-    const a: FrameMetrics = { quad: rect(0.1, 0.1, 0.9, 0.9), ...base };
-    const b: FrameMetrics = { quad: rect(0.14, 0.14, 0.94, 0.94), ...base };
-    s.smoothMetrics(a);
-    const once = s.smoothMetrics(b).quad![0].x;
-    expect(once).toBeGreaterThan(0.1);
-    expect(once).toBeLessThan(0.14);
-    let last = once;
-    for (let i = 0; i < 10; i += 1) last = s.smoothMetrics(b).quad![0].x;
-    expect(last).toBeCloseTo(0.14, 2);
-  });
-
-  it('trang nhảy xa thì bắt đầu lại, không kéo từ vị trí cũ', () => {
-    const s = createStabilizer(0.4);
-    s.smoothMetrics({ quad: rect(0.05, 0.05, 0.45, 0.45), ...base });
-    const far = rect(0.55, 0.55, 0.95, 0.95);
-    expect(s.smoothMetrics({ quad: far, ...base }).quad![0].x).toBeCloseTo(0.55, 5);
-  });
-
-  it('mất trang vài khung vẫn giữ trang cũ, mất lâu mới là NO_PAGE', () => {
-    const s = createStabilizer(0.4);
-    const good: FrameMetrics = { quad: rect(0.1, 0.1, 0.9, 0.9), ...base };
-    s.smoothMetrics(good);
-    expect(s.smoothMetrics({ quad: null, ...base }).quad).not.toBeNull();
-    expect(s.smoothMetrics({ quad: null, ...base }).quad).not.toBeNull();
-    expect(s.smoothMetrics({ quad: null, ...base }).quad).toBeNull();
+    const quad = rect(0.1, 0.1, 0.9, 0.9);
+    s.smoothMetrics({ quad, brightness: 100, sharpness: 200 });
+    const next = s.smoothMetrics({ quad: rect(0.2, 0.2, 0.8, 0.8), brightness: 200, sharpness: 400 });
+    expect(next.brightness).toBeCloseTo(150, 5);
+    expect(next.sharpness).toBeCloseTo(300, 5);
+    expect(next.quad![0].x).toBeCloseTo(0.2, 5);
   });
 
   it('hysteresis: trạng thái nhấp nháy một khung không đổi kết quả', () => {

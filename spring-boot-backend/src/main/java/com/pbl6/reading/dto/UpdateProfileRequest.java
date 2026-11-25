@@ -13,7 +13,7 @@ public record UpdateProfileRequest(
         @Pattern(regexp = ".*\\S.*", message = "Họ tên không được chỉ chứa khoảng trắng")
         String fullName,
         @DecimalMin(value = "0.50", message = "Tốc độ đọc phải từ 0.50")
-        @DecimalMax(value = "3.00", message = "Tốc độ đọc không được vượt quá 3.00")
+        @DecimalMax(value = "2.50", message = "Tốc độ đọc không được vượt quá 2.50")
         BigDecimal readingSpeed) {
     @JsonIgnore
     @AssertTrue(message = "Cần cung cấp ít nhất một trường để cập nhật")

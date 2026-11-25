@@ -56,6 +56,639 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-11-25 — Sửa lỗi APK thiếu quyền micro (không hiện hộp thoại "Cho phép")
+
+- **Tên chức năng:** APK build ngày 25/11 không có quyền `RECORD_AUDIO` nên Android từ chối ngay mà không hiện hộp thoại xin quyền micro (app chỉ còn đường "Mở cài đặt"). Nguyên nhân: `expo-image-picker` cấu hình `"microphonePermission": false` sẽ xoá quyền `RECORD_AUDIO` khỏi manifest, đè lên quyền mà `expo-speech-recognition` và `android.permissions` khai báo. Cần build lại ứng dụng.
+- **Người thực hiện:** TuaLearnCode
+
+### FIX
+
+- `android-app/app.json`: `expo-image-picker.microphonePermission` đổi từ `false` sang câu mô tả quyền micro, để manifest giữ `android.permission.RECORD_AUDIO`
+
+## 2026-11-25 — Bấm "Nói lệnh" hiện ngay hộp thoại "Cho phép" micro (như camera)
+
+- **Tên chức năng:** Bấm "Nói lệnh" khi chưa có quyền micro thì hiện ngay hộp thoại xin quyền của Android (Cho phép / Không cho phép), giống màn quét xin quyền camera. Không còn tin trạng thái "bị chặn" mà Expo đã lưu (khiến app bắt vào Cài đặt dù Android vẫn hỏi được); chỉ khi Android không hiện hộp thoại mới chuyển sang nút "Mở cài đặt để cấp quyền".
+- **Người thực hiện:** TuaLearnCode
+
+### FIX
+
+- `android-app/hooks/useVoiceCommand.ts`: `askAndroid` luôn gọi hộp thoại xin quyền trước, nhận biết quyền bị chặn thật bằng thời gian trả lời; màn "Cần quyền micro" chỉ hiện sau khi người dùng từ chối; bỏ qua sự kiện quay lại app do chính hộp thoại gây ra
+- `android-app/lib/voice/messages.ts`: bỏ lời nhắc `micNeeded` không còn dùng
+
+## 2026-11-25 — Xin quyền micro giống xin quyền camera
+
+- **Tên chức năng:** Chưa có quyền micro khi bấm "Nói lệnh" (hoặc lúc hỏi "bắt đầu đọc"): màn đọc chuyển sang màn "Cần quyền micro" như màn "Cần quyền camera" của màn quét — lời giải thích, nút "Cấp quyền micro" (hộp thoại Android) hoặc "Mở cài đặt để cấp quyền" khi đã bị chặn, nút "Dùng nút bấm thay giọng nói", kèm lời nhắc bằng giọng nói. Cấp quyền xong (kể cả bật trong Cài đặt rồi quay lại app) thì tự đóng màn và nghe lệnh ngay.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/hooks/useVoiceCommand.ts`: trạng thái `micNeeded` (ask / blocked), `requestMic`, `dismissMic`, kiểm tra lại quyền khi app trở lại tiền cảnh; bỏ hộp thoại `Alert`
+- `android-app/app/read/[documentId].tsx`: màn "Cần quyền micro"
+- `android-app/lib/voice/messages.ts`: lời nhắc `micNeeded`, `micBlocked`, `micDenied` theo tên nút mới
+
+## 2026-11-25 — Hộp thoại xin quyền micro khi bấm "Nói lệnh"
+
+- **Tên chức năng:** Bấm "Nói lệnh" là hiện ngay hộp thoại xin quyền micro của Android (sau một câu nhắc ngắn), kể cả khi máy chưa có dịch vụ nhận dạng giọng nói; quyền bị chặn thì hiện hộp thoại của app "Cần quyền micro" với nút "Mở cài đặt".
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/hooks/useVoiceCommand.ts`: xin quyền trước khi kiểm tra dịch vụ nhận dạng; bỏ chờ đọc câu dài trước hộp thoại; từ chối tới mức bị chặn → hộp thoại `Alert` có nút mở Cài đặt
+- `android-app/lib/voice/messages.ts`: rút gọn `micAsk`, `micBlocked`
+
+## 2026-11-25 — Sửa lỗi biên dịch backend: thiếu AdminAccountBootstrap
+
+- **Tên chức năng:** Viết lại class tạo tài khoản quản trị (mục "Trang đăng nhập Admin mới") vốn chỉ còn file test, làm `mvn spring-boot:run` báo `cannot find symbol AdminAccountBootstrap`.
+- **Người thực hiện:** TuaLearnCode
+
+### FIX
+
+- `spring-boot-backend/src/main/java/com/pbl6/reading/config/AdminAccountBootstrap.java`: chạy khi khởi động profile `connected` nếu có `ADMIN_BOOTSTRAP_EMAIL`/`ADMIN_BOOTSTRAP_PASSWORD`; tạo `auth.users` (bcrypt `extensions.crypt`) + `auth.identities` hoặc đặt lại mật khẩu, rồi `profiles.role = admin`; lỗi chỉ ghi cảnh báo, không chặn khởi động, không ghi mật khẩu ra log
+
+## 2026-11-25 — Sửa lỗi "Camera is not active" khi đặt đèn ở màn quét
+
+- **Tên chức năng:** Màn quét chỉ đặt chế độ đèn sau khi camera đã chạy; lỗi "Camera is not active" (lệnh tới lúc camera chưa chạy/vừa tắt) không còn bị hiểu nhầm là "điện thoại không bật được đèn".
+- **Người thực hiện:** TuaLearnCode
+
+### FIX
+
+- `android-app/app/scan.tsx`: `torchMode` chỉ truyền khi camera đã chạy (`onStarted`/`onStopped`), bỏ qua lỗi "not active"
+
+## 2026-11-25 — Sửa lỗi bundle màn đọc thiếu LocalPageView, đồng bộ phiên bản Expo SDK 58
+
+- **Tên chức năng:** Màn đọc tài liệu chụp hiển thị ảnh trang + khung bố cục, tô vàng vùng đang đọc, phóng to bằng cử chỉ; sửa lỗi Metro "Unable to resolve ../../components/LocalPageView"; cập nhật các gói theo `expo install --fix` để `expo doctor` đạt 20/20.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/components/LocalPageView.tsx`: ảnh trang đã lưu + khung bố cục theo loại, vùng đang đọc tô vàng, bọc `ZoomableView`
+
+### CHANGED
+
+- `android-app/lib/camera/localLibrary.ts`: thêm `localImageUri`
+- `android-app/package.json`, `android-app/package-lock.json`: expo 58.0.26, react-native 0.88.1, react-native-safe-area-context 5.11 và các gói expo-* theo SDK
+- `android-app/app.json`: thêm config plugin `expo-status-bar` (do `expo install --fix`)
+
+## 2026-11-25 — Sửa lỗi camera-mode khi thử trang 72 "Biểu đồ cột và bảng số liệu"
+
+- **Tên chức năng:** Thử lại toàn bộ luồng camera-mode trên trang sách thật (bố cục 2 cột, hình, biểu đồ, bảng, ô kết luận) và sửa 4 lỗi: tiêu đề chữ to bị cụt, hình cột phải bị đọc trước cột trái, mẩu viền thành đoạn rác, biểu tượng trang trí bị gửi đi mô tả và mất nhãn "Kết luận". Cần build lại ứng dụng.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PageAnalyzer.kt`: nhận dạng lại riêng vùng tiêu đề tài liệu (`regionLines`)
+- `android-app/modules/docscan/index.ts`: kiểu `regionLines` trong kết quả phân tích
+- `android-app/lib/camera/pipeline.ts`: không gửi biểu tượng trang trí đi mô tả; lưu `regionLines` cùng kết quả phân tích
+- `android-app/lib/camera/__tests__/structure.test.ts`: test hồi quy trang 72
+
+### FIX
+
+- `android-app/lib/camera/structure.ts`: dùng kết quả nhận dạng riêng vùng tiêu đề khi đọc được nhiều chữ hơn ("Biểu đồ cột v" → "Biểu đồ cột và bảng số liệu"); xét vắt ngang hai cột theo mép thật của cột trái/phải; bỏ đoạn lẻ dưới 2 chữ/số; hình nhỏ hơn 2% trang là biểu tượng trang trí, chữ bên trong đọc như tiêu đề
+
+## 2026-11-25 — Trang đăng nhập Admin mới + tạo tài khoản quản trị
+
+- **Tên chức năng:** Thiết kế lại trang `/admin/login` (hai cột, hiện/ẩn mật khẩu, cảnh báo Caps Lock, kiểm tra ô trống, chống bấm hai lần; giữ nguyên xác thực Supabase, CSRF, giới hạn sai mật khẩu). Thêm bước tạo/cập nhật tài khoản quản trị trong PostgreSQL (Supabase) khi khởi động bằng biến `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`; tài khoản quản trị được tạo ở lần khởi động đầu có đặt hai biến này.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `spring-boot-backend/src/main/java/com/pbl6/reading/config/AdminAccountBootstrap.java`: tạo `auth.users` (bcrypt qua pgcrypto) + `auth.identities` + `profiles.role = admin`, hoặc đặt lại mật khẩu và quyền nếu đã có
+- `spring-boot-backend/src/test/java/com/pbl6/reading/config/AdminAccountBootstrapTest.java`: test kiểm tra đầu vào, không đụng database khi thiếu biến
+
+### CHANGED
+
+- `spring-boot-backend/src/main/resources/templates/admin/login.html`: giao diện đăng nhập mới
+- `spring-boot-backend/src/main/resources/static/admin/assets/admin.css`: kiểu trang đăng nhập (đáp ứng màn hình nhỏ)
+- `spring-boot-backend/src/main/resources/static/admin/assets/admin.js`: hiện/ẩn mật khẩu, Caps Lock, kiểm tra ô trống, trạng thái đang đăng nhập
+- `.env.example`: thêm `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`
+
+## 2026-11-25 — Khung trang realtime và khung bố cục y nguyên doclayout/Scan
+
+- **Tên chức năng:** Màn quét vẽ khung trang như Scan (bước Tracker mỗi khung vẽ: trượt mượt, tối ngoài trang, vàng chuyển dần sang xanh khi đứng yên, mờ dần khi mất trang). Khung bố cục PP-DocLayout-M (màu theo nhãn + tên tiếng Việt + điểm) vẽ lên ảnh trang đã nắn ở màn xem trước và màn đọc, phóng to được, bật/tắt được, tô vùng đang đọc. Cần build lại ứng dụng (thêm react-native-svg).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/overlay.ts`: hình học + màu khung trang, port `draw()` / `mix()` của `web/page.js`; `android-app/lib/scan/__tests__/overlay.test.ts`: test overlay và khung bố cục
+- `android-app/lib/camera/layoutLabels.ts`: chép `src/layout/labels.ts` của Scan + quy đổi vùng bố cục sang toạ độ chuẩn hoá
+- `android-app/lib/camera/displaySettings.ts`: tuỳ chọn hiện/ẩn khung bố cục (lưu trên máy)
+- `android-app/components/ZoomableView.tsx`: chép nguyên của Scan (chụm / kéo / chạm hai lần để phóng to)
+- `android-app/components/PageLayoutView.tsx`: port `PageImage` của Scan (ảnh trang + khung bố cục + vùng đang đọc)
+- `android-app/components/LocalPageView.tsx`: ảnh trang + khung của tài liệu trên máy cho màn đọc
+
+### CHANGED
+
+- `android-app/components/PageOverlay.tsx`: vẽ bằng react-native-svg theo vòng requestAnimationFrame, bước Tracker mỗi khung vẽ
+- `android-app/app/scan.tsx`: chỉ vòng vẽ bước Tracker; tự chụp đọc trạng thái "đứng yên" từ vòng vẽ
+- `android-app/app/source-preview.tsx`: hiện ảnh trang đã nắn + khung bố cục khi phân tích xong
+- `android-app/app/read/[documentId].tsx`: hiện ảnh trang + khung bố cục, tô vùng đang đọc (tài liệu trên máy)
+- `android-app/lib/camera/pipeline.ts`: thêm `onAnalyzed` báo bố cục ngay sau bước phân tích
+- `android-app/lib/camera/localLibrary.ts`: thêm `localPageImageUri`
+- `android-app/app/_layout.tsx`: bọc `GestureHandlerRootView` (cần cho phóng to ảnh)
+- `android-app/package.json`, `android-app/package-lock.json`: thêm `react-native-svg` 15.16.0 (cùng bản với Scan)
+- `README.md`: mục hiển thị khung trang và khung bố cục
+
+## 2026-11-25 — Xin quyền micro khi bấm "Nói lệnh"
+
+- **Tên chức năng:** Bấm "Nói lệnh" lần đầu: app báo bằng giọng nói rồi hiện hộp thoại xin quyền micro của Android; quyền đã bị chặn vĩnh viễn thì báo và mở Cài đặt của ứng dụng. Khai báo `RECORD_AUDIO` trong manifest. Cần build lại ứng dụng.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/hooks/useVoiceCommand.ts`: kiểm tra quyền micro trước khi nghe (đã cấp / hỏi được / bị chặn → mở Cài đặt)
+- `android-app/lib/voice/recognizer.ts`: thêm `permissionStatus()` (granted / ask / blocked)
+- `android-app/lib/voice/messages.ts`: lời nhắc `micAsk`, `micBlocked`; `micDenied` hướng dẫn bấm lại
+- `android-app/app.json`: thêm quyền `android.permission.RECORD_AUDIO`
+- `android-app/lib/voice/__tests__/voice.test.ts`: test trạng thái quyền micro
+
+## 2026-11-25 — Lưu mô tả ChatGPT của hình/biểu đồ/công thức/bảng trên máy
+
+- **Tên chức năng:** Mô tả ChatGPT của từng vùng được lưu cùng tài liệu camera-mode trên máy (kèm kết quả phân tích trang); vùng chưa mô tả được (mất mạng, lỗi API, chưa đăng nhập) giữ ảnh cắt và được tự mô tả lại khi mở Thư viện, trang được dựng lại không cần OCR lại.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/camera/visionStore.ts`: quy tắc lưu mô tả theo vùng (described/pending), ghép mô tả vào trang, ghi kết quả mô tả lại
+- `android-app/lib/camera/__tests__/visionStore.test.ts`: test lưu, mô tả lại và dựng lại trang
+
+### CHANGED
+
+- `android-app/lib/camera/localLibrary.ts`: `document.json` thêm `analysis` (bố cục, dòng chữ, lưới bảng) và `vision` (mô tả ChatGPT từng vùng); lưu ảnh cắt `crop-<vùng>.jpg` của vùng chưa mô tả; `mutateLocalDocument` ghi tuần tự theo tài liệu
+- `android-app/lib/camera/pipeline.ts`: lưu mô tả và kết quả phân tích khi tạo tài liệu; `describePendingRegions` mô tả lại vùng còn thiếu và dựng lại trang
+- `android-app/app/(tabs)/library.tsx`: mở Thư viện thì mô tả lại ngầm các tài liệu còn vùng chưa mô tả
+- `README.md`: mục lưu trữ camera-mode
+
+## 2026-11-25 — Sửa lỗi camera-mode phát hiện khi thử trang sách thật (ảnh từ thư viện)
+
+- **Tên chức năng:** Thử dây chuyền với trang "Biến đổi khí hậu và xu hướng nhiệt độ toàn cầu" (tr. 85): sửa cắt nhầm trang, thứ tự đọc cột phải, dòng bị tách đôi, rác trong mô tả tạm và ô bảng.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/lib/camera/__tests__/layout.test.ts`: thêm test hồi quy từ trang thật
+
+### FIX
+
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PhotoPreprocessor.kt`: không có khung Tracker (ảnh thư viện, camera hệ thống) thì chỉ cắt khi vùng tìm được ≥ 25% ảnh — trước đó docdetect_v3 chọn ảnh minh hoạ (9% trang) làm "trang" và cắt mất toàn bộ chữ
+- `android-app/lib/camera/structure.ts`: khối chỉ coi là "vắt qua giữa trang" khi lố mỗi bên ≥ 10% (hình cột phải sát đường giữa từng bị đọc trước cột trái); từ lọt khỏi khung bố cục nhập vào vùng chữ của cùng dòng (tiêu đề, chú thích, đoạn Kết luận từng bị tách đôi); mô tả tạm của hình và ô bảng chỉ dùng chữ tin cậy ≥ 60, bỏ mẩu viền như "(", "|"
+
+## 2026-11-25 — Áp dụng dây chuyền detect + bố cục + OCR của doclayout/Scan, thống nhất luồng camera-mode
+
+- **Tên chức năng:** Camera-mode dùng logic của `doclayout/Scan` chạy native: detect docdetect_v3 + Tracker (One Euro, "đứng yên" để tự chụp), chụp đối chiếu khung Tracker + nắn ≤ 2400 px + hướng trang PP-LCNet + bản "Rõ chữ", bố cục PP-DocLayout-M với hậu xử lý của Scan, Tesseract tiếng Việt sau bước khử bóng (thay PaddleOCR — đọc đủ dấu tiếng Việt), ghép đoạn/tách câu của Scan; thống nhất luồng detect → bố cục → đọc. Cần build lại ứng dụng.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/tracker.ts`: port `web/tracker.js` của Scan; `android-app/lib/scan/__tests__/tracker.test.ts`: chép bộ test gốc
+- `android-app/lib/camera/compose.ts`: chép nguyên `src/reading/compose.ts` của Scan (lọc rác OCR, ghép đoạn, tách câu tiếng Việt); `android-app/lib/camera/__tests__/compose.test.ts`, `fixtures/*.ocr.json`: chép bộ test và dữ liệu OCR thật
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/TesseractOcr.kt`: Tesseract 5 tiếng Việt (Tesseract4Android), trả khối/đoạn/dòng/từ như TSV
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/OcrPrep.kt`: port `web/ocr-prep.js` (xám hoá, đổi cỡ chữ, khử bóng)
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocOrientation.kt`: hướng trang PP-LCNet doc_ori
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocEnhance.kt`: port `web/enhance.js` (bản "Rõ chữ")
+- `android-app/modules/docscan/android/src/main/assets/ocr/doc_ori.onnx`, `tessdata/vie.traineddata`: model hướng trang và dữ liệu Tesseract (cùng file với Scan)
+
+### CHANGED
+
+- `android-app/app/scan.tsx`: Tracker lọc khung, tự chụp khi đạt + đứng yên, gửi khung Tracker khi chụp, xem trước bản "Rõ chữ"
+- `android-app/lib/scan/thresholds.ts`: khung detect 256 px, gần/xa theo ngưỡng của Scan (18% / mép 1%), nhịp phân tích 40 ms, 2 lần xác nhận khi đã đứng yên
+- `android-app/lib/scan/stabilizer.ts`, `android-app/lib/scan/__tests__/stabilizer.test.ts`: chỉ còn làm mượt độ sáng/độ nét và chống nhấp nháy trạng thái (khung do Tracker lo)
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PhotoPreprocessor.kt`: bước chụp của Scan (detect lại, đối chiếu khung Tracker, nắn ≤ 2400 px, dựng thẳng, bản "Rõ chữ")
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PageAnalyzer.kt`: bố cục + Tesseract + lưới bảng + ảnh cắt; giữ cả model hướng trang
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/LayoutDetector.kt`: hậu xử lý theo `Layout.postprocess` của Scan (sàn 0.3 → NMS → bỏ image cả trang → ngưỡng 0.5)
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocScanModule.kt`, `android-app/modules/docscan/index.ts`: API `preprocessPhoto` nhận khung Tracker + bản "Rõ chữ"; `analyzePage` trả dòng Tesseract
+- `android-app/modules/docscan/android/build.gradle`, `android-app/app.json`: thêm Tesseract4Android (JitPack)
+- `android-app/lib/camera/structure.ts`: gán từng từ vào vùng bố cục, ghép đoạn/tách câu bằng compose.ts, bảng theo từ, giữ ký hiệu trong công thức/bảng
+- `android-app/lib/camera/pipeline.ts`: ảnh chụp giữ độ phân giải cao (≤ 4096 px) cho OCR, truyền khung Tracker, bản "Rõ chữ"
+- `android-app/lib/reader/types.ts`, `android-app/lib/reader/elementSpeech.ts`, `android-app/lib/reader/sentenceSplitter.ts`: element mang sẵn các câu đã tách
+- `android-app/app/source-preview.tsx`: hiển thị bản "Rõ chữ"
+- `android-app/lib/camera/__tests__/layout.test.ts`, `structure.test.ts`: theo dữ liệu dạng Tesseract
+- `android-app/scripts/prepare_ocr_models.py`: tạo bố cục + tải model hướng trang và dữ liệu Tesseract (bỏ PaddleOCR)
+- `README.md`: luồng camera-mode thống nhất
+
+### FIX
+
+- Bỏ PaddleOCR (`PaddleOcr.kt`, `det.onnx`, `rec.onnx`, `dict.txt`): không đọc được các nguyên âm tiếng Việt ạ, ả, ố, ộ, ờ…
+
+## 2026-11-25 — Chuyển model phân tích bố cục sang PP-DocLayout-M
+
+- **Tên chức năng:** Camera-mode dùng PP-DocLayout-M (~23MB, ảnh vào 640x640) thay PP-DocLayout-S để nhận vùng hình/biểu đồ/bảng/công thức chính xác hơn; sửa lỗi bảng mất hàng/cột cuối khi hộp bảng ôm sát đường viền. Cần build lại ứng dụng.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/modules/docscan/android/src/main/assets/ocr/layout.onnx`, `layout.json`: PP-DocLayout-M
+- `android-app/scripts/prepare_ocr_models.py`: mặc định `--layout PP-DocLayout-M`
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/LayoutDetector.kt`, `PageAnalyzer.kt`, `DocScanModule.kt`, `android-app/modules/docscan/index.ts`, `android-app/lib/camera/pipeline.ts`: chú thích theo model mới
+- `README.md`: model bố cục mới, cách đổi về bản nhẹ PP-DocLayout-S
+
+### FIX
+
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/TableGrid.kt`: nới vùng tìm đường kẻ 2% (tối thiểu 6px) mỗi phía để không mất hàng/cột ngoài cùng khi hộp bảng ôm sát viền
+
+## 2026-11-24 — Phân tích bố cục trang, đọc và mô tả bảng, mô tả hình/biểu đồ/công thức bằng ChatGPT
+
+- **Tên chức năng:** Camera-mode: phát hiện trang → phân tích bố cục (PP-DocLayout-S trên máy) → trình bày lại nội dung theo đúng thứ tự xuất hiện; bảng tách ô + OCR trên máy, đọc tổng quan rồi từng hàng; hình, biểu đồ, công thức, bảng gửi ảnh cắt lên server để OpenAI mô tả (API key ở `ai-service/.env`); lỗi mạng/API vẫn đọc với mô tả tạm. Cần bản build native mới.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/LayoutDetector.kt`: PP-DocLayout-S (ONNX) + hậu xử lý kiểu PaddleX (ngưỡng, NMS cùng/khác lớp, bỏ hộp trùng và hộp nằm trong hình/biểu đồ/bảng)
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/TableGrid.kt`: tìm đường kẻ bảng (port GridTableEngine của server)
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PageAnalyzer.kt`: bố cục + OCR + lưới bảng + ảnh cắt JPEG cần mô tả
+- `android-app/modules/docscan/android/src/main/assets/ocr/layout.onnx`, `layout.json`: model bố cục và cấu hình tiền xử lý/nhãn
+- `android-app/lib/camera/__tests__/layout.test.ts`: thứ tự đọc trang trộn, chú thích, bảng, mô tả tạm khi mất mạng
+- `ai-service/app/api/vision.py`: `POST /v1/vision/describe` (figure, chart, formula, table)
+- `ai-service/app/pipeline/vision/region_describer.py`: lời nhắc OpenAI cho từng loại vùng, công thức → LaTeX + câu đọc
+- `ai-service/tests/test_vision.py`: test endpoint mô tả ảnh
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/VisionController.java`: `POST /api/v1/vision/describe` cho app (JWT)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/VisionService.java`: chuyển ảnh cắt sang AI service, không lưu ảnh
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/VisionKind.java`, `VisionDescribeRequest.java`, `VisionDescribeResponse.java`: DTO
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/VisionServiceTest.java`: test service, validation, hợp đồng JSON
+
+### CHANGED
+
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocScanModule.kt`, `android-app/modules/docscan/index.ts`: `analyzePage` thay `recognize`, warmUp nạp cả model bố cục
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PaddleOcr.kt`: nhận dạng trên Mat để dùng chung với PageAnalyzer
+- `android-app/scripts/prepare_ocr_models.py`: thêm `--layout` (mặc định PP-DocLayout-S), xuất `layout.json`
+- `android-app/lib/camera/structure.ts`: `buildStructuredPage` (ánh xạ nhãn như PP-StructureV3, gán dòng vào vùng, bảng từ lưới hoặc từ vị trí chữ, chú thích đọc liền hình/bảng, bỏ số trang, khối vắt qua giữa trang không bị coi là cột), tóm tắt offline có bảng/hình
+- `android-app/lib/camera/pipeline.ts`: phân tích trang → mô tả song song (tối đa 3) → dựng nội dung theo thứ tự → lưu
+- `android-app/lib/camera/localLibrary.ts`: lưu thêm số vùng và số vùng chưa mô tả được
+- `android-app/lib/api.ts`: `describeImage`
+- `android-app/app/source-preview.tsx`: truyền token, lời nhắc giai đoạn phân tích bố cục / mô tả, báo khi chưa mô tả được
+- `android-app/lib/voice/messages.ts`: lời nhắc giai đoạn mới
+- `android-app/lib/reader/elementSpeech.ts`: biểu đồ đọc tiền tố "Biểu đồ."
+- `android-app/lib/reader/__tests__/reader.test.ts`: theo tiền tố biểu đồ
+- `ai-service/app/core/llm.py`: `image_block` nhận mime (JPEG)
+- `ai-service/app/schemas/structured.py`: `VisionDescribeRequest`/`VisionDescribeResponse`
+- `ai-service/app/main.py`: đăng ký router vision
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/AiClient.java`, `HttpAiClient.java`: `describeImage`
+- `README.md`, `.env.example`: luồng camera-mode mới, chỗ đặt `OPENAI_API_KEY`, endpoint mới
+
+### FIX
+
+- Ảnh chụp có hình/biểu đồ/bảng không còn bị bỏ qua hoặc đọc thành các mảnh chữ rời rạc; nút "Mô tả hình", "Bảng theo hàng/cột", "Đọc công thức" hoạt động với trang chụp.
+
+## 2026-11-24 — Hướng dẫn bằng giọng nói khi chụp, hỏi trước khi đọc, Nói lệnh dừng ngay
+
+- **Tên chức năng:** Màn quét báo "Hệ thống đã sẵn sàng", nhắc đủ tình huống (mờ → chạm để lấy nét, tối → bật đèn, trang bị cắt, camera bị che), báo "Đã chụp ảnh xong" rồi tự nhận dạng; mỗi lần mở tài liệu hỏi "… đã xử lý xong, bạn có muốn bắt đầu đọc không?" và nghe "bắt đầu"; bấm Nói lệnh dừng đọc ngay; lệnh nói cho mọi nút trên màn đọc; tốc độ đọc tối đa 2.50x.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/reader/__tests__/voiceCommands.test.ts`: lệnh nói cho từng nút trên màn đọc, cách nói khác, trả lời có/không
+
+### CHANGED
+
+- `android-app/app/scan.tsx`: báo sẵn sàng khi camera chạy, đọc hướng dẫn khi thiếu quyền camera, chạm màn hình để lấy nét (tự lấy nét khi ảnh mờ), nút Bật/Tắt đèn, báo "Đã chụp ảnh xong" và chuyển sang tự nhận dạng
+- `android-app/app/source-preview.tsx`: tham số autoProcess tự nhận dạng ảnh vừa chụp, lời nhắc tiến trình xếp hàng sau câu đang đọc
+- `android-app/lib/scan/types.ts`, `android-app/lib/scan/quality.ts`, `android-app/lib/scan/thresholds.ts`: thêm trạng thái BLOCKED (camera bị che) và CUT_OFF (trang tràn mép, kèm hướng)
+- `android-app/lib/scan/voiceGuide.ts`: lời nhắc mới cho mờ, thiếu sáng, trang bị cắt, camera bị che, sắp chụp
+- `android-app/lib/scan/__tests__/scan.test.ts`: test CUT_OFF, BLOCKED và lời nhắc
+- `android-app/hooks/useReader.ts`: trạng thái chờ bắt đầu (awaitingStart), begin(), câu hỏi theo loại tài liệu, lệnh về trang chủ
+- `android-app/hooks/useVoiceCommand.ts`: dừng đọc ngay khi bấm Nói lệnh (trước bước kiểm tra quyền), listen(prompt) dùng cho câu hỏi, onNoResult để hỏi lại
+- `android-app/app/read/[documentId].tsx`: màn chờ bắt đầu (câu hỏi, nút Bắt đầu đọc), tự nghe câu trả lời và hỏi lại một lần, cảnh báo khi máy không có nhận dạng giọng nói
+- `android-app/lib/reader/voiceCommands.ts`: lệnh về trang chủ, thêm cách nói (trang kế tiếp, qua trang, lùi trang, câu/đoạn kế, mô tả ảnh), parseConfirmation/pickConfirmation
+- `android-app/lib/voice/messages.ts`: "Mời nói lệnh.", câu chưa hiểu lệnh, câu chờ bắt đầu, cảnh báo thiếu dịch vụ nhận dạng, trợ giúp có thêm lệnh mới
+- `android-app/app/edit-profile.tsx`: tốc độ đọc tối đa 2.50x (dùng MIN_RATE/MAX_RATE của bộ đọc)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/UpdateProfileRequest.java`: tốc độ đọc tối đa 2.50
+- `spring-boot-backend/src/test/java/com/pbl6/reading/dto/UpdateProfileRequestTest.java`: theo giới hạn mới
+
+### FIX
+
+- Chọn tốc độ 2.75x–3.00x trong hồ sơ không còn bị bộ đọc lặng lẽ hạ về 2.50x.
+
+## 2026-11-24 — Dọn code không còn dùng sau khi chuyển camera-mode lên điện thoại
+
+- **Tên chức năng:** Rà toàn dự án, gỡ file/code/dependency chỉ phục vụ luồng camera cũ (upload ảnh lên server).
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/package.json`: bỏ react-native-svg (chỉ PageOverlay bản cũ dùng, overlay hiện vẽ bằng View)
+- `android-app/lib/pickers.ts`: bỏ giới hạn 20MB cho ảnh (ảnh không còn upload, pipeline tự thu nhỏ); giới hạn chỉ áp dụng cho PDF
+- `android-app/lib/camera/localLibrary.ts`: bỏ localImageUri không dùng
+- `android-app/modules/docscan/index.ts`, `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocScanModule.kt`: bỏ hàm detectFile không dùng
+- `android-app/modules/docscan/android/build.gradle`, `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PaddleOcr.kt`: sửa chú thích theo model PP-OCRv6_small
+- `android-app/components/PageOverlay.tsx`: bỏ chú thích nhắc tới SVG
+- `spring-boot-backend/src/main/java/com/pbl6/reading/exception/GlobalExceptionHandler.java`: bỏ handler StorageException → 502 (chỉ upload ảnh camera dùng; PDF tự xử lý lỗi Cloudinary)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/CloudinaryFileStorage.java`: thông báo lỗi theo tệp PDF
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminDocumentService.java`: ghi chú thư mục camera-mode chỉ còn dọn cho tài liệu cũ
+- `ai-service/requirements.txt`: bỏ python-multipart (không còn endpoint nhận file)
+- `README.md`: cập nhật mục Cấu trúc, bỏ tham chiếu tới `android-app/legacy-native/` và `android-app/README.md` không tồn tại
+- `.env.example`: CLOUDINARY_FOLDER mẫu đổi về `pbl6/pages`
+
+### FIX
+
+- Xoá package rỗng không dùng: `ai-service/app/pipeline/preprocessing/`, `ai-service/app/workers/`
+
+## 2026-11-24 — Tái cấu trúc camera-mode chạy hoàn toàn trên điện thoại
+
+- **Tên chức năng:** Camera-mode offline: phát hiện trang bằng docdetect_v3 (C++ nguyên bản qua NDK/JNI), cắt + nắn trang, PaddleOCR PP-OCRv6_small (ONNX Runtime), dựng nội dung và lưu tài liệu ngay trên máy; Backend và AI service chỉ còn xử lý PDF. Cần bản build native mới (EAS/`expo run:android`).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/modules/docscan/expo-module.config.json`: khai báo Expo local module DocScan (Android)
+- `android-app/modules/docscan/index.ts`: API JS của module (detectRgba, detectFile, preprocessPhoto, recognize, warmUp)
+- `android-app/modules/docscan/android/build.gradle`: build NDK (CMake, prefab OpenCV 4.12.0) và ONNX Runtime Android
+- `android-app/modules/docscan/android/CMakeLists.txt`: biên dịch mã nguồn docdetect_v3 + cầu nối JNI thành libdocscan.so
+- `android-app/modules/docscan/android/src/main/cpp/docdetect_v3/`: bản chép nguyên (không sửa) của `docdetect_v3/docdetect_v3/core`
+- `android-app/modules/docscan/android/src/main/cpp/docscan_jni.cpp`: gọi dd3_detect, trả kết quả dạng mảng float
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocScanModule.kt`: định nghĩa module Expo
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/DocDetect.kt`: wrapper JNI cho docdetect_v3
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PhotoPreprocessor.kt`: tìm trang, sửa phối cảnh, khử nhiễu, tăng tương phản ảnh chụp
+- `android-app/modules/docscan/android/src/main/java/expo/modules/docscan/PaddleOcr.kt`: PaddleOCR (DB + CTC) trên ONNX Runtime
+- `android-app/modules/docscan/android/src/main/assets/ocr/`: model PP-OCRv6_small det/rec (ONNX) và bảng ký tự
+- `android-app/scripts/prepare_ocr_models.py`: tải model PaddleOCR chính thức và chuyển sang ONNX
+- `android-app/lib/camera/pipeline.ts`: luồng chuẩn hoá ảnh → cắt trang → OCR → lưu
+- `android-app/lib/camera/structure.ts`: gom dòng OCR thành tiêu đề/đoạn/công thức, thứ tự đọc, tóm tắt offline (port từ ai-service)
+- `android-app/lib/camera/mathReader.ts`: đọc công thức thành tiếng Việt (port RuleMathReader)
+- `android-app/lib/camera/localLibrary.ts`: kho tài liệu camera trên máy (ảnh, nội dung, vị trí đọc)
+- `android-app/lib/camera/__tests__/structure.test.ts`: test đối chiếu kết quả với code Python của ai-service
+- `android-app/lib/reader/sources.ts`: nguồn dữ liệu màn đọc (Backend cho PDF, trên máy cho camera)
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentServiceUploadValidationTest.java`: Backend từ chối ảnh/camera, chỉ nhận PDF hợp lệ
+
+### CHANGED
+
+- `android-app/app/scan.tsx`: phát hiện trang bằng docdetect_v3 native trên khung RGBA, cắt trang ngay sau khi chụp, nạp sẵn model OCR
+- `android-app/app/source-preview.tsx`: ảnh chụp/ảnh thư viện được nhận dạng trên máy ("Nhận dạng và đọc"), PDF vẫn tải lên
+- `android-app/app/(tabs)/library.tsx`: gộp tài liệu trên máy với tài liệu PDF từ máy chủ, nhấn giữ để xoá tài liệu trên máy
+- `android-app/hooks/useReader.ts`: đọc qua ReaderSource, tài liệu `local-...` lưu vị trí/thời gian đọc trên máy
+- `android-app/lib/scan/frame.ts`: lấy mẫu YUV thành ảnh RGBA (docdetect_v3 cần màu), đo độ sáng trong vùng trang
+- `android-app/lib/scan/thresholds.ts`: ngưỡng độ nét theo sharpness của docdetect_v3, kích thước khung phân tích
+- `android-app/lib/scan/__tests__/scan.test.ts`: test cho downsampleRgba và pageBrightness
+- `android-app/lib/api.ts`: uploadDocument → uploadPdf (chỉ PDF)
+- `android-app/lib/voice/messages.ts`: thêm lời nhắc đang cắt trang / đang nhận dạng / nhận dạng lỗi
+- `android-app/package.json`: bỏ react-native-fast-opencv
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/DocumentController.java`: chỉ nhận PDF
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentService.java`: bỏ uploadCamera, kiểm tra chữ ký PDF
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentProcessingService.java`: chỉ xử lý PDF, tài liệu ảnh cũ báo lỗi rõ ràng
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/AiClient.java`: bỏ processImagePage
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/HttpAiClient.java`: bỏ gọi /v1/pages/process-image
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/UploadResponse.java`: đổi tên từ CameraUploadResponse (JSON không đổi)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/CloudinaryFileStorage.java`: cập nhật cảnh báo cấu hình
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentServicePdfUploadTest.java`: theo constructor mới
+- `ai-service/app/api/pages.py`: bỏ endpoint /v1/pages/process-image
+- `ai-service/app/pipeline/orchestrator.py`: bỏ process_image_page, đổi _from_image → elements_from_image (dùng cho PDF scan)
+- `ai-service/app/pipeline/pdf/renderer.py`: bỏ decode_image
+- `ai-service/tests/test_api.py`, `ai-service/tests/test_pipeline.py`: theo API mới
+- `README.md`, `.env.example`: mô tả camera-mode offline, Backend chỉ nhận PDF
+
+### FIX
+
+- Bỏ bản port TypeScript của docdetect v2 (thay LSD bằng Canny, tham số lệch bản gốc): `android-app/lib/scan/detectPage.ts`, `lib/scan/docdetect/`, `lib/scan/matInput.ts`, `lib/scan/selfTest.ts`, `lib/scan/geometry.ts`, `lib/scan/preprocess.ts` và test tương ứng; app dùng đúng thuật toán docdetect_v3.
+
+## 2026-11-18 — Sửa lỗi "Cannot find native module ExpoSpeechRecognition"
+
+- **Tên chức năng:** Nút Nói lệnh trên bản build cũ chưa có module nhận dạng giọng nói: app báo bằng giọng nói thay vì màn hình lỗi đỏ. Muốn dùng lệnh giọng nói vẫn cần EAS build mới.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/lib/voice/recognizer.ts`: kiểm tra native module bằng requireOptionalNativeModule trước khi nạp expo-speech-recognition
+
+### FIX
+
+- Bấm Nói lệnh trên bản build chưa có module native không còn gây lỗi nghiêm trọng (Metro không cho try/catch bắt lỗi require); app đọc "Thiết bị chưa hỗ trợ nhận dạng giọng nói".
+
+## 2026-11-18 — Sửa lỗi 403 trang đăng nhập Admin khi chạy qua ngrok
+
+- **Tên chức năng:** Web Admin chạy sau ngrok/reverse proxy: chuyển hướng giữ https và lỗi CSRF không còn hiện trang lỗi 403 trắng. Cần khởi động lại backend.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `spring-boot-backend/src/main/resources/application.yml`: thêm server.forward-headers-strategy=framework để tôn trọng X-Forwarded-Proto/Host của ngrok
+- `spring-boot-backend/src/main/java/com/pbl6/reading/security/AdminWebSecurityConfig.java`: lỗi CSRF (thiếu/sai token) chuyển về /admin/login?expired thay vì 403
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminLoginController.java`: nhận tham số expired để hiển thị thông báo phiên hết hạn
+- `spring-boot-backend/src/main/resources/templates/admin/login.html`: thêm thông báo "Phiên làm việc đã hết hạn hoặc không hợp lệ"
+- `spring-boot-backend/src/test/java/com/pbl6/reading/security/AdminWebSecurityTest.java`: cập nhật test đăng nhập/đăng xuất thiếu CSRF theo hành vi chuyển hướng mới
+
+### FIX
+
+- Chuyển hướng `/admin` → `/admin/login` trước đây trả `http://` khi chạy qua ngrok (https), làm cookie phiên Secure bị trình duyệt bỏ và form đăng nhập bị 403.
+
+## 2026-11-18 — Đăng nhập Google và hoàn thiện tiền xử lý ảnh camera
+
+- **Tên chức năng:** Đăng nhập qua Google (Supabase OAuth PKCE, tạo tài khoản nếu chưa có) và bổ sung bước Denoise, Threshold cho tiền xử lý ảnh sau khi chụp theo danh sách chức năng. Cần bật provider Google trong Supabase (xem README). Không cần EAS build mới.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/google-auth.ts`: bắt đầu đăng nhập Google qua Supabase OAuth (PKCE), mở trình duyệt hệ thống, quay về auth/callback
+
+### CHANGED
+
+- `android-app/components/AuthScreen.tsx`: thêm nút "Đăng nhập bằng Google" ở màn đăng nhập và đăng ký
+- `android-app/app/auth/callback.tsx`: đổi chữ hiển thị thành xác thực tài khoản chung (dùng cho cả email và Google)
+- `android-app/lib/scan/preprocess.ts`: thêm lọc nhiễu bilateral sau perspective correction; nhị phân hoá thích nghi chỉ khi ảnh vẫn rất thiếu tương phản
+- `README.md`: thêm hướng dẫn cấu hình đăng nhập Google
+
+## 2026-11-18 — Xử lý PDF, AI/CV, Structured Document và Reading Controller
+
+- **Tên chức năng:** Phân hệ PDF (PyMuPDF, text layer hoặc scan), AI/CV (OCR, layout, công thức, bảng, hình, hình học), Structured Document và Reading Controller trên Android; Backend điều phối bất đồng bộ qua AI service. Lịch sử đọc (thời gian, vị trí cuối, lịch sử lệnh), lưu PDF/ảnh trang lên Cloudinary và system_logs. Cần chạy migration V2 khi khởi động backend. Phân hệ Admin (người dùng, tài liệu, theo dõi AI, nhật ký hệ thống) gồm REST API và web Thymeleaf tại /admin (đăng nhập bằng tài khoản Supabase, cần SUPABASE_ANON_KEY). Phân hệ giọng nói (SpeechRecognizer, lệnh tiếng Việt, phản hồi trạng thái bằng giọng nói); cần EAS build mới vì thêm expo-speech-recognition. Adapter PaddleOCR/PP-StructureV3/PP-FormulaNet chưa chạy thử với model thật.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `ai-service/requirements-ocr.txt`: thư viện OCR/layout nặng (paddlepaddle, paddleocr[doc-parser]) cài riêng, cần Python 3.11
+- `ai-service/app/core/__init__.py`: package cấu hình và tiện ích dùng chung
+- `ai-service/app/core/config.py`: đọc cấu hình từ biến môi trường và ai-service/.env (AI_SERVICE_TOKEN, STORAGE_ROOT, OPENAI_API_KEY, LLM_MODEL, RENDER_DPI)
+- `ai-service/app/core/auth.py`: kiểm tra header X-Service-Token cho gọi service-to-service từ Spring Boot
+- `ai-service/app/core/llm.py`: gọi OpenAI API (Chat Completions, có vision); mọi lỗi hoặc từ chối trả None để pipeline tự fallback
+- `ai-service/app/schemas/structured.py`: hợp đồng Structured Document bằng Pydantic (Page, Element, Table, Figure, Geometry) với JSON camelCase
+- `ai-service/app/pipeline/interfaces.py`: Protocol cho OCR, Layout, Formula, Table, Vision, MathReader để thay model không đụng orchestrator
+- `ai-service/app/pipeline/ordering.py`: sắp xếp thứ tự đọc hỗ trợ trang một và hai cột
+- `ai-service/app/pipeline/orchestrator.py`: điều phối xử lý một trang: text layer trích trực tiếp, trang scan/ảnh qua OCR + layout, từng vùng sang pipeline riêng; lỗi một trang không làm hỏng cả tài liệu
+- `ai-service/app/pipeline/engines.py`: khởi tạo engine mặc định, thiếu thư viện hoặc API key thì bỏ qua engine đó
+- `ai-service/app/pipeline/pdf/analyzer.py`: PyMuPDF phân loại PDF text_layer, scan hoặc mixed theo từng trang
+- `ai-service/app/pipeline/pdf/text_extractor.py`: trích text, tiêu đề, công thức, bảng và hình trực tiếp từ text layer
+- `ai-service/app/pipeline/pdf/renderer.py`: render trang hoặc vùng PDF thành ảnh để OCR/crop
+- `ai-service/app/pipeline/ocr/paddle_ocr.py`: adapter PaddleOCR 3.x (chữ, bbox, confidence), import lười
+- `ai-service/app/pipeline/layout/structure_v3.py`: adapter PP-StructureV3 phân loại vùng và reading order, import lười
+- `ai-service/app/pipeline/formula/formulanet.py`: adapter PP-FormulaNet chuyển ảnh công thức thành LaTeX, import lười
+- `ai-service/app/pipeline/formula/math_parser.py`: Math Parser rule-based chuyển LaTeX/ký hiệu Unicode sang cách đọc tiếng Việt
+- `ai-service/app/pipeline/formula/llm_reader.py`: đọc công thức tự nhiên bằng OpenAI, fallback về Math Parser
+- `ai-service/app/pipeline/table/table_pipeline.py`: chuẩn hoá bảng, mô tả tổng quát, parse HTML bảng và nhận dạng ô bằng lưới đường kẻ + OCR
+- `ai-service/app/pipeline/vision/vision_llm.py`: mô tả hình và biểu đồ bằng Vision LLM (OpenAI), có placeholder khi chưa cấu hình
+- `ai-service/app/pipeline/geometry/__init__.py`: package hình học
+- `ai-service/app/pipeline/geometry/basic.py`: nhận diện hình cơ bản bằng OpenCV, chỉ khẳng định quan hệ khi đủ độ tin cậy
+- `ai-service/app/pipeline/summarizer.py`: tóm tắt trang bằng OpenAI, fallback lấy các câu đầu
+- `ai-service/app/api/pdf.py`: POST /v1/pdf/analyze, chỉ đọc file trong STORAGE_ROOT (chặn path traversal)
+- `ai-service/app/api/pages.py`: POST /v1/pages/process, /v1/pages/process-image và /v1/pages/summarize
+- `ai-service/tests/__init__.py`: package test
+- `ai-service/tests/conftest.py`: fixture PDF có text layer và PDF scan
+- `ai-service/tests/test_math_parser.py`: test Math Parser
+- `ai-service/tests/test_pipeline.py`: test analyzer, orchestrator với engine giả, thứ tự đọc hai cột, bảng, schema camelCase
+- `ai-service/tests/test_api.py`: test endpoint: token, analyze/process, path traversal, trang vượt phạm vi, tóm tắt fallback
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/PdfAnalysis.java`: DTO kết quả phân tích PDF từ AI service
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/StructuredPage.java`: DTO trang Structured Document
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/StructuredElement.java`: DTO phần tử (title, paragraph, formula, table, figure, geometry) có readingOrder và bounding box
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/StructuredBox.java`: DTO khung bao chuẩn hoá 0..1
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/StructuredTable.java`: DTO bảng (hàng, cột, ô, mô tả)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/StructuredFigure.java`: DTO hình/biểu đồ và mô tả
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/structured/StructuredGeometry.java`: DTO hình học (hình, quan hệ, mô tả)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ElementResponse.java`: phần tử trả cho Android
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/PageContentResponse.java`: nội dung một trang gồm danh sách phần tử theo thứ tự đọc và tóm tắt đã cache
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/PageSummaryResponse.java`: trạng thái từng trang trong chi tiết tài liệu
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/DocumentDetailResponse.java`: chi tiết tài liệu (trạng thái, số trang, loại PDF, các trang)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/JobResponse.java`: trạng thái job và tiến độ số trang hoàn thành/lỗi
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/SummaryResponse.java`: tóm tắt trang
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/CreateReadingSessionRequest.java`: yêu cầu mở phiên đọc
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/UpdatePositionRequest.java`: cập nhật vị trí đọc (trang, phần tử, câu, tốc độ, trạng thái) có validate
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ReadingSessionResponse.java`: phiên đọc kèm vị trí
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/AiClient.java`: interface gọi AI service; thêm health()
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/HttpAiClient.java`: RestClient gọi FastAPI kèm X-Service-Token và timeout; health() gọi GET /health của AI service
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/AiServiceException.java`: lỗi khi gọi AI service
+- `spring-boot-backend/src/main/java/com/pbl6/reading/config/AsyncConfig.java`: bật @Async với executor nhỏ để giới hạn số tài liệu xử lý song song
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentUploadedEvent.java`: sự kiện phát sau khi upload commit
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentProcessingService.java`: xử lý bất đồng bộ từng trang qua AI service, trạng thái completed/partial/failed; mỗi lần xử lý có requestId ghi vào job và system_logs
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/StructuredDocumentWriter.java`: ghi Structured Document vào DB (page, elements, formula, figure, table) và đánh lại readingOrder liên tục
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentContentService.java`: đọc chi tiết tài liệu, trang, job và tóm tắt trang, luôn kiểm tra chủ sở hữu
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/ReadingSessionService.java`: mở lại hoặc tạo Reading Session, lưu và khôi phục vị trí đọc
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/ProcessingJobController.java`: GET /api/v1/processing-jobs/{id}
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/ReadingSessionController.java`: POST /api/v1/reading-sessions, GET /{id}, PATCH /{id}/position
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/DocumentElementRepository.java`: truy vấn phần tử theo trang và xoá theo trang
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/FormulaRepository.java`: repository công thức
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/FigureRepository.java`: repository hình
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/DocumentTableRepository.java`: repository bảng
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/ReadingSessionRepository.java`: repository phiên đọc; tổng thời gian đọc và lần đọc gần nhất của người dùng
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/ReadingPositionRepository.java`: repository vị trí đọc
+- `spring-boot-backend/src/test/resources/contract/page.json`: JSON trang mẫu do chính ai-service sinh, dùng làm test hợp đồng
+- `spring-boot-backend/src/test/resources/contract/analysis.json`: JSON phân tích PDF mẫu do ai-service sinh
+- `spring-boot-backend/src/test/java/com/pbl6/reading/integration/ai/AiContractTest.java`: test Backend đọc được JSON của ai-service
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/StructuredDocumentWriterTest.java`: test ghi Structured Document
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentProcessingServiceTest.java`: test trạng thái partial/failed khi AI lỗi; kiểm tra requestId
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/ReadingAndContentAccessTest.java`: test quyền sở hữu và cập nhật vị trí đọc
+- `android-app/lib/reader/types.ts`: kiểu dữ liệu Structured Document phía Android
+- `android-app/lib/reader/sentenceSplitter.ts`: tách câu ngắn để TTS đọc từng câu, giữ số thập phân
+- `android-app/lib/reader/elementSpeech.ts`: chuyển từng loại phần tử thành các đoạn đọc; bảng đọc theo hàng, cột hoặc tổng quát
+- `android-app/lib/reader/ReadingController.ts`: Reading Controller: đọc/tạm dừng, câu/đoạn/trang, đọc lại, công thức, hình, bảng, tóm tắt trang, tốc độ, khôi phục vị trí; thêm repeatSentence; đọc công thức/hình lọc theo loại element trên cả trang; thêm goToElement, goToSentence, pause im lặng, thông báo "Đã tạm dừng" và "Đang đọc trang N"
+- `android-app/lib/reader/voiceCommands.ts`: phân tích lệnh tiếng Việt (có/không dấu) thành thao tác điều khiển; chưa gắn micro; thêm lệnh đọc lại câu; thêm "đọc lại tại trang/đoạn/câu số N", "đọc lại từ đầu", trợ giúp và pickCommand chọn cách nghe hiểu được
+- `android-app/lib/reader/chunkSpeaker.ts`: TTS tiếng Việt expo-speech cho Reading Controller
+- `android-app/lib/reader/__tests__/reader.test.ts`: test bộ tách câu, đọc bảng, Reading Controller và lệnh tiếng Việt; thêm test lọc công thức và đọc lại câu; cập nhật câu báo trang
+- `android-app/hooks/useReader.ts`: polling trạng thái tài liệu, mở Reading Session, tự đọc từ vị trí đã lưu và lưu vị trí có throttle; cộng dồn thời gian đọc và ghi lịch sử lệnh; phản hồi bằng giọng nói (đang phân tích, đã hoàn thành xử lý, lỗi), lệnh giọng nói và trợ giúp
+- `android-app/app/read/[documentId].tsx`: màn xử lý/đọc tài liệu với nút lớn, nhãn truy cập và ô gõ lệnh; thêm nút Đọc lại câu; thêm nút Nói lệnh (micro) và hiển thị câu đã nghe
+- `android-app/app/(tabs)/library.tsx`: tab Thư viện liệt kê tài liệu đã tải lên; hiển thị lịch sử đọc (thời gian, trang dừng)
+- `spring-boot-backend/src/main/resources/db/migration/V2__reading_history.sql`: migration thêm cột reading_seconds (tổng thời gian đọc) cho reading_sessions
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ReadingHistoryItem.java`: một tài liệu đã đọc: vị trí cuối, tổng thời gian đọc, lần đọc gần nhất
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/LogCommandRequest.java`: yêu cầu ghi lịch sử lệnh đọc
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/CommandLogResponse.java`: một dòng lịch sử lệnh
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/VoiceCommandLogRepository.java`: repository lịch sử lệnh
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/SystemLogRepository.java`: repository nhật ký hệ thống; lọc động theo mức, loại sự kiện, thời điểm, từ khóa
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/ReadingHistoryController.java`: GET /api/v1/reading-history
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/storage/CloudinaryUrls.java`: dựng URL ảnh từng trang PDF do Cloudinary render
+- `spring-boot-backend/src/test/java/com/pbl6/reading/integration/storage/CloudinaryUrlsTest.java`: test dựng URL ảnh trang
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentServicePdfUploadTest.java`: test upload PDF: lưu local, lên Cloudinary, và chịu lỗi Cloudinary
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/ReadingHistoryTest.java`: test lịch sử đọc và log lệnh
+- `android-app/lib/reader/format.ts`: định dạng tổng thời gian đọc
+- `android-app/lib/reader/__tests__/format.test.ts`: test định dạng thời gian đọc
+- `android-app/lib/voice/messages.ts`: câu phản hồi bằng giọng nói (đang phân tích, đã hoàn thành xử lý, đang đọc trang N…), hướng dẫn lệnh và ánh xạ lỗi SpeechRecognizer
+- `android-app/lib/voice/announcer.ts`: đọc thông báo hệ thống (xếp hàng, ngắt ngay, hoặc đọc xong mới tiếp tục)
+- `android-app/lib/voice/recognizer.ts`: bọc SpeechRecognizer của Android (expo-speech-recognition, vi-VN), nạp native module an toàn để bản build cũ không bị crash
+- `android-app/lib/voice/__tests__/voice.test.ts`: test các lệnh chính, đọc lại tại vị trí, phản hồi giọng nói và bộ nhận dạng
+- `android-app/hooks/useVoiceCommand.ts`: nói → SpeechRecognizer → text: dừng giọng đọc, xin quyền micro, nghe lệnh, báo lỗi bằng giọng nói
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AdminUserResponse.java`: một dòng trong danh sách người dùng của Admin (kèm số tài liệu)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AdminUserDetailResponse.java`: chi tiết tài khoản và mức độ sử dụng (số tài liệu, phiên đọc, thời gian đọc, lần đọc gần nhất)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/UpdateAccountStatusRequest.java`: yêu cầu khóa/kích hoạt tài khoản kèm lý do
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AdminDocumentResponse.java`: tài liệu trong danh sách Admin (chủ sở hữu, trạng thái xử lý)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AdminDocumentDetailResponse.java`: chi tiết tài liệu kèm trạng thái từng trang và các job
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AdminJobResponse.java`: một request xử lý AI (trạng thái, số lần thử, thời gian, lỗi, requestId)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AdminLogResponse.java`: một dòng nhật ký hệ thống
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/AiStatsResponse.java`: thống kê xử lý AI (tài liệu/job/trang thành công-thất bại, thời gian trung bình và lớn nhất, job bị treo)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/SystemStatusResponse.java`: tình trạng hệ thống: AI service UP/DOWN, tài liệu đang xử lý, job treo, lỗi 24 giờ qua
+- `spring-boot-backend/src/main/java/com/pbl6/reading/exception/ConflictException.java`: thao tác không thực hiện được do trạng thái dữ liệu (HTTP 409)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/SystemLogWriter.java`: ghi nhật ký hệ thống (system_logs) cho thao tác Admin
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminSpecs.java`: bộ lọc tuỳ chọn cho danh sách Admin, escape ký tự đặc biệt của LIKE
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminUserService.java`: danh sách/lọc người dùng, chi tiết, khóa hoặc kích hoạt lại (không tự khóa mình, không khóa quản trị viên cuối cùng), lịch sử đọc của người dùng
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminDocumentService.java`: danh sách/chi tiết tài liệu và xóa dữ liệu (DB cascade, Cloudinary, thư mục local); chặn xóa tài liệu đang xử lý, cho phép xóa tài liệu bị treo quá 30 phút
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminMonitoringService.java`: thống kê xử lý AI, danh sách job, xem nhật ký và tình trạng hệ thống
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/AdminDocumentController.java`: GET /api/v1/admin/documents, GET /{id}, DELETE /{id}
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/AdminMonitoringController.java`: GET /api/v1/admin/ai/stats, /ai/jobs, /logs, /system/status
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/AdminUserServiceTest.java`: test khóa/kích hoạt, chặn tự khóa và khóa admin cuối cùng, ghi log
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/AdminDocumentServiceTest.java`: test xóa tài liệu (file, log, chặn khi đang xử lý, cho phép khi bị treo)
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/AdminMonitoringServiceTest.java`: test thống kê AI và tình trạng hệ thống khi AI service lỗi
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/AdminSpecsTest.java`: test escape từ khóa tìm kiếm
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/JpaQueryValidationTest.java`: kiểm tra mọi @Query, tên phương thức truy vấn và Specification biên dịch được với Hibernate mà không cần database
+- `spring-boot-backend/src/main/java/com/pbl6/reading/security/AdminPrincipal.java`: quản trị viên đã đăng nhập web (id, email) lưu trong session
+- `spring-boot-backend/src/main/java/com/pbl6/reading/security/AdminWebSecurityConfig.java`: chuỗi bảo mật riêng cho /admin/**: session + CSRF, chuyển về trang đăng nhập, CSP chặt, chống nhúng khung
+- `spring-boot-backend/src/main/java/com/pbl6/reading/security/AdminSessionRevalidationFilter.java`: kiểm tra lại tài khoản ở mỗi request, hủy session ngay khi admin bị khóa/hạ quyền/xóa
+- `spring-boot-backend/src/main/java/com/pbl6/reading/security/LoginThrottle.java`: giới hạn 5 lần đăng nhập sai trong 10 phút theo IP
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/supabase/SupabaseAuthClient.java`: interface đăng nhập email/mật khẩu qua Supabase Auth
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/supabase/HttpSupabaseAuthClient.java`: gọi Supabase Auth (password grant, khóa anon công khai) với timeout
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminLoginException.java`: đăng nhập web Admin thất bại, kèm câu hiển thị
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/AdminLoginService.java`: xác thực qua Supabase rồi kiểm tra access token bằng bộ giải mã JWT và quyền của API; chỉ ROLE_ADMIN đang hoạt động được vào
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminFormat.java`: định dạng hiển thị (giờ Việt Nam, thời lượng, nhãn tiếng Việt, huy hiệu trạng thái)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/PageNav.java`: liên kết phân trang giữ nguyên bộ lọc, mã hóa an toàn
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminWebAdvice.java`: trang lỗi 400/404/500 và dữ liệu chung (admin) cho web Admin
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminLoginController.java`: GET/POST /admin/login: đăng nhập session, chống session fixation, ghi nhật ký đăng nhập thành công/thất bại
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminDashboardController.java`: GET /admin: tình trạng hệ thống, thống kê AI, job và log lỗi gần nhất
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminUserWebController.java`: /admin/users: danh sách có lọc, chi tiết, khóa/kích hoạt lại, lịch sử đọc
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminDocumentWebController.java`: /admin/documents: danh sách có lọc, chi tiết xử lý, xóa tài liệu
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/web/AdminMonitoringWebController.java`: /admin/ai/jobs và /admin/logs với bộ lọc
+- `spring-boot-backend/src/main/resources/templates/admin/fragments.html`: khung chung: head, thanh điều hướng, thông báo, phân trang
+- `spring-boot-backend/src/main/resources/templates/admin/login.html`: trang đăng nhập
+- `spring-boot-backend/src/main/resources/templates/admin/dashboard.html`: trang tổng quan
+- `spring-boot-backend/src/main/resources/templates/admin/users.html`: danh sách người dùng
+- `spring-boot-backend/src/main/resources/templates/admin/user-detail.html`: chi tiết người dùng, khóa/kích hoạt lại, lịch sử đọc, tài liệu
+- `spring-boot-backend/src/main/resources/templates/admin/documents.html`: danh sách tài liệu
+- `spring-boot-backend/src/main/resources/templates/admin/document-detail.html`: chi tiết tài liệu, trạng thái từng trang, job, xóa
+- `spring-boot-backend/src/main/resources/templates/admin/jobs.html`: danh sách job xử lý AI
+- `spring-boot-backend/src/main/resources/templates/admin/logs.html`: nhật ký hệ thống
+- `spring-boot-backend/src/main/resources/templates/admin/error.html`: trang lỗi
+- `spring-boot-backend/src/main/resources/static/admin/assets/admin.css`: giao diện (tương phản cao, responsive, không dùng CDN)
+- `spring-boot-backend/src/main/resources/static/admin/assets/admin.js`: hộp xác nhận cho thao tác khóa/xóa (file riêng vì CSP chặn JS nội tuyến)
+- `spring-boot-backend/src/test/java/com/pbl6/reading/controller/web/AdminFormatTest.java`: test định dạng hiển thị
+- `spring-boot-backend/src/test/java/com/pbl6/reading/controller/web/PageNavTest.java`: test liên kết phân trang
+- `spring-boot-backend/src/test/java/com/pbl6/reading/controller/web/AdminWebPagesTest.java`: dựng thật mọi template với service giả: nội dung, bộ lọc, phân trang, chống XSS, trang 400/404, thao tác khóa/xóa
+- `spring-boot-backend/src/test/java/com/pbl6/reading/security/AdminWebSecurityTest.java`: chuỗi bảo mật thật: chuyển hướng, CSRF, đăng nhập/đăng xuất, thu hồi session khi admin bị khóa, giới hạn đăng nhập
+- `spring-boot-backend/src/test/java/com/pbl6/reading/security/LoginThrottleTest.java`: test giới hạn đăng nhập
+- `spring-boot-backend/src/test/java/com/pbl6/reading/security/AdminSessionRevalidationFilterTest.java`: test hủy session khi admin bị khóa/hạ quyền
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/AdminLoginServiceTest.java`: test đăng nhập: admin, user thường, tài khoản khóa, sai mật khẩu, lỗi Supabase, thiếu khóa anon
+
+### CHANGED
+
+- `.gitignore`: bỏ qua mọi thư mục .venv* (gồm .venv311)
+- `ai-service/requirements.txt`: thêm python-multipart, pydantic, pymupdf, opencv-python-headless, numpy, openai, python-dotenv, httpx, pytest
+- `ai-service/app/main.py`: đăng ký router pdf và pages
+- `spring-boot-backend/src/main/resources/application-connected.yml`: thêm app.ai.base-url, token, read-timeout-ms; thêm security.supabase.anon-key (SUPABASE_ANON_KEY) cho đăng nhập web Admin
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentService.java`: upload PDF tạo job pdf_parse; cả PDF và camera phát DocumentUploadedEvent; upload PDF trả CameraUploadResponse; PDF được lưu thêm lên Cloudinary (best-effort, lỗi thì dùng bản local)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/CameraUploadResponse.java`: pageId có thể null với PDF
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/DocumentController.java`: thêm GET /{id}, GET /{id}/pages/{n}, POST /{id}/pages/{n}/summary
+- `spring-boot-backend/src/main/java/com/pbl6/reading/exception/GlobalExceptionHandler.java`: AiServiceException trả 502 AI_SERVICE_ERROR; ConflictException trả 409 CONFLICT
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/DocumentRepository.java`: thêm findByIdAndOwnerId; lọc động, đếm theo chủ sở hữu và theo trạng thái
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/DocumentPageRepository.java`: thêm truy vấn trang theo tài liệu và đếm theo trạng thái; thống kê trang theo trạng thái và thời gian xử lý trung bình
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/ProcessingJobRepository.java`: thêm findByIdAndDocumentOwnerId; lọc động, thống kê job, đếm job bị treo
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentServiceCameraTest.java`: cập nhật constructor DocumentService
+- `android-app/lib/api.ts`: UploadResult (pageId nullable), thêm listDocuments, getDocument, getPage, summarizePage, startReadingSession, updateReadingPosition; thêm getReadingHistory, logReadingCommand, readingSecondsDelta
+- `android-app/app/source-preview.tsx`: upload xong chuyển thẳng sang màn đọc thay vì quay về trang chủ
+- `android-app/app/(tabs)/_layout.tsx`: thêm tab Thư viện
+- `spring-boot-backend/src/main/java/com/pbl6/reading/entity/ReadingSession.java`: thêm readingSeconds
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/UpdatePositionRequest.java`: thêm readingSecondsDelta
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ReadingSessionResponse.java`: thêm readingSeconds
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/ReadingSessionRepository.java`: thêm truy vấn phiên đọc gần nhất của người dùng
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/ReadingSessionService.java`: cộng dồn thời gian đọc, lịch sử đọc, ghi và đọc lịch sử lệnh
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/ReadingSessionController.java`: thêm POST/GET /{id}/commands
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/DocumentProcessingService.java`: AI service đọc PDF theo đường dẫn local cố định, gán ảnh trang PDF (Cloudinary), ghi system_logs khi xử lý xong
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/DocumentProcessingServiceTest.java`: cập nhật theo constructor mới, kiểm tra system_logs và đường dẫn PDF
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/ReadingAndContentAccessTest.java`: cập nhật theo constructor mới, kiểm tra cộng dồn thời gian đọc
+- `.env.example`: thêm AI_READ_TIMEOUT_MS, OPENAI_API_KEY, LLM_MODEL; thêm SUPABASE_ANON_KEY, SESSION_COOKIE_SECURE
+- `README.md`: mô tả phân hệ, API mới, chạy ai-service, Cloudinary và migration V2; mục Web quản trị (đăng nhập, cấu hình, bảo mật)
+- `android-app/package.json`: thêm expo-speech-recognition (cần EAS build mới)
+- `android-app/package-lock.json`: cập nhật theo expo-speech-recognition
+- `android-app/app.json`: thêm plugin expo-speech-recognition (quyền micro, dịch vụ nhận dạng của Google)
+- `android-app/lib/scan/voiceGuide.ts`: lời nhắc camera theo yêu cầu: "Không phát hiện trang sách", "Di chuyển điện thoại sang phải/trái/lên/xuống"
+- `android-app/app/source-preview.tsx`: đọc "Đang tải tài liệu lên" và báo lỗi tải lên bằng giọng nói
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/AdminProfileController.java`: danh sách người dùng có bộ lọc (status, role, q); thêm GET /{id}, PATCH /{id}/status, GET /{id}/reading-history, GET /{id}/documents
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/ProfileService.java`: bỏ findAll (Admin dùng AdminUserService có bộ lọc)
+- `spring-boot-backend/src/main/java/com/pbl6/reading/repository/ProfileRepository.java`: hỗ trợ lọc động và đếm theo trạng thái/vai trò
+- `spring-boot-backend/src/main/java/com/pbl6/reading/security/SecurityConfig.java`: chuỗi API đặt @Order(2) để chuỗi web Admin (/admin/**) khớp trước
+- `spring-boot-backend/src/main/resources/application.yml`: cấu hình session cho web Admin (hết hạn 30 phút, HttpOnly, SameSite=Lax, SESSION_COOKIE_SECURE)
+
+### FIX
+
+- Backend không còn bỏ rơi job `ocr` của ảnh camera: job nay được xử lý bất đồng bộ qua AI service.
+
 ## 2026-11-15 — Port thuật toán docdetect (native) sang camera của app
 
 - **Tên chức năng:** Nhận diện trang giấy trong Camera Mode theo thuật toán `native/docdetect`: đoạn thẳng, đường dài, tứ giác, chấm điểm độ phủ biên x tương phản

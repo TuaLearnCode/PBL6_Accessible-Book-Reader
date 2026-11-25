@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments :: pagehead('Lỗi')}"></head>
+<body>
+<header th:replace="~{admin/fragments :: topnav('')}"></header>
+<main class="container">
+
+  <h1 th:text="${title}">Lỗi</h1>
+  <p th:text="${message}">Nội dung lỗi.</p>
+  <p><a class="btn secondary" th:href="@{/admin}">Về trang tổng quan</a></p>
+</main>
+</body>
+</html>
