@@ -1,0 +1,135 @@
+{
+  "pageNumber": 1,
+  "width": 595.0,
+  "height": 842.0,
+  "status": "completed",
+  "error": null,
+  "elements": [
+    {
+      "elementId": "p1-e0",
+      "type": "title",
+      "readingOrder": 0,
+      "text": "Tieu de trang",
+      "spokenText": "Tieu de trang",
+      "boundingBox": {
+        "x": 0.12100840336134454,
+        "y": 0.0762470272544444,
+        "w": 0.23766048655790442,
+        "h": 0.03916390208337199
+      },
+      "confidence": null,
+      "latex": null,
+      "table": null,
+      "figure": null,
+      "geometry": null
+    },
+    {
+      "elementId": "p1-e1",
+      "type": "paragraph",
+      "readingOrder": 1,
+      "text": "Day la mot doan van ban kha dai de kiem tra hop dong du lieu.",
+      "spokenText": "Day la mot doan van ban kha dai de kiem tra hop dong du lieu.",
+      "boundingBox": {
+        "x": 0.12100840336134454,
+        "y": 0.15222684447952234,
+        "w": 0.5138201032366071,
+        "h": 0.01795011688014957
+      },
+      "confidence": null,
+      "latex": null,
+      "table": null,
+      "figure": null,
+      "geometry": null
+    },
+    {
+      "elementId": "p1-e2",
+      "type": "formula",
+      "readingOrder": 2,
+      "text": "x = (-b ± ·(b² - 4ac)) / 2a",
+      "spokenText": "x bằng mở ngoặc trừ b cộng trừ nhân mở ngoặc b bình phương trừ 4 a c đóng ngoặc đóng ngoặc chia 2 a",
+      "boundingBox": {
+        "x": 0.12100840336134454,
+        "y": 0.2116092672823727,
+        "w": 0.19624364516314338,
+        "h": 0.01795011688014957
+      },
+      "confidence": null,
+      "latex": null,
+      "table": null,
+      "figure": null,
+      "geometry": null
+    },
+    {
+      "elementId": "p1-e3",
+      "type": "table",
+      "readingOrder": 3,
+      "text": "Bảng có 2 hàng, 2 cột. Tiêu đề các cột: Ten, Tuoi.",
+      "spokenText": "Bảng có 2 hàng, 2 cột. Tiêu đề các cột: Ten, Tuoi.",
+      "boundingBox": {
+        "x": 0.1,
+        "y": 0.5,
+        "w": 0.5,
+        "h": 0.1
+      },
+      "confidence": 0.9,
+      "latex": null,
+      "table": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          [
+            "Ten",
+            "Tuoi"
+          ],
+          [
+            "An",
+            "20"
+          ]
+        ],
+        "summary": "Bảng có 2 hàng, 2 cột. Tiêu đề các cột: Ten, Tuoi."
+      },
+      "figure": null,
+      "geometry": null
+    },
+    {
+      "elementId": "p1-e4",
+      "type": "figure",
+      "readingOrder": 4,
+      "text": "Hinh",
+      "spokenText": "Hinh",
+      "boundingBox": null,
+      "confidence": null,
+      "latex": null,
+      "table": null,
+      "figure": {
+        "kind": "chart",
+        "description": "Bieu do cot"
+      },
+      "geometry": null
+    },
+    {
+      "elementId": "p1-e5",
+      "type": "geometry",
+      "readingOrder": 5,
+      "text": "Tam giac",
+      "spokenText": "Tam giac",
+      "boundingBox": null,
+      "confidence": null,
+      "latex": null,
+      "table": null,
+      "figure": {
+        "kind": "geometry",
+        "description": "Mot tam giac"
+      },
+      "geometry": {
+        "shapes": [
+          "tam giác"
+        ],
+        "relations": [
+          "a nằm trong b"
+        ],
+        "description": "Mot tam giac"
+      }
+    }
+  ]
+}

@@ -12,7 +12,8 @@
     "android": {
       "package": "com.pbl6.reader",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -23,7 +24,7 @@
         {
           "cameraPermission": "Ứng dụng cần quyền camera để chụp trang sách hoặc tài liệu bạn muốn nghe đọc.",
           "photosPermission": "Ứng dụng cần truy cập thư viện ảnh để bạn chọn ảnh tài liệu cần đọc.",
-          "microphonePermission": false
+          "microphonePermission": "Ứng dụng cần quyền micro để bạn điều khiển việc đọc bằng giọng nói."
         }
       ],
       "expo-document-picker",
@@ -31,10 +32,24 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "extraMavenRepos": [
+              "https://jitpack.io"
+            ]
           }
         }
-      ]
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Ứng dụng cần quyền micro để bạn điều khiển việc đọc bằng giọng nói.",
+          "speechRecognitionPermission": "Ứng dụng dùng nhận dạng giọng nói để hiểu lệnh đọc của bạn.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "router": {

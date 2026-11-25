@@ -2,23 +2,29 @@ import { THRESHOLDS } from './thresholds';
 import type { QualityResult } from './types';
 
 const DIRECTION_TEXT = {
-  left: 'Dịch điện thoại sang trái',
-  right: 'Dịch điện thoại sang phải',
-  up: 'Dịch điện thoại lên trên',
-  down: 'Dịch điện thoại xuống dưới',
+  left: 'Di chuyển điện thoại sang trái',
+  right: 'Di chuyển điện thoại sang phải',
+  up: 'Di chuyển điện thoại lên trên',
+  down: 'Di chuyển điện thoại xuống dưới',
 } as const;
+
+const SIDE_TEXT = { left: 'sang trái', right: 'sang phải', up: 'lên trên', down: 'xuống dưới' } as const;
 
 /** Lời nhắc tiếng Việt cho một kết quả đánh giá. */
 export function messageFor(result: QualityResult): string {
   switch (result.state) {
     case 'READY':
-      return 'Giữ yên điện thoại';
+      return 'Giữ yên điện thoại, sắp chụp';
     case 'NO_PAGE':
-      return 'Chưa thấy trang giấy. Hãy hướng camera vào trang cần đọc';
+      return 'Không phát hiện trang sách. Hãy hướng camera vào trang cần đọc';
+    case 'BLOCKED':
+      return 'Camera đang bị che hoặc không thấy gì. Hãy hướng camera vào trang sách';
     case 'TOO_DARK':
-      return 'Ánh sáng yếu. Hãy tăng ánh sáng';
+      return 'Ánh sáng yếu. Hãy bấm nút Bật đèn ở cuối màn hình hoặc tới chỗ sáng hơn';
     case 'BLUR':
-      return 'Ảnh bị mờ. Hãy giữ chắc tay';
+      return 'Ảnh bị mờ. Hãy chạm vào màn hình để camera lấy nét, rồi giữ chắc tay';
+    case 'CUT_OFF':
+      return `Trang bị cắt mất một phần. Hãy dịch điện thoại ${SIDE_TEXT[result.direction ?? 'left']}`;
     case 'TILT':
       return 'Trang đang bị nghiêng. Hãy xoay điện thoại cho thẳng';
     case 'PERSPECTIVE':
@@ -33,7 +39,7 @@ export function messageFor(result: QualityResult): string {
 }
 
 function keyFor(result: QualityResult): string {
-  return result.state === 'OFF_CENTER' ? `OFF_CENTER:${result.direction}` : result.state;
+  return result.state === 'OFF_CENTER' || result.state === 'CUT_OFF' ? `${result.state}:${result.direction}` : result.state;
 }
 
 export type Speaker = { speak: (text: string) => void; isSpeaking: () => Promise<boolean> };

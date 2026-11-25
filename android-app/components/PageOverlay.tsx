@@ -13,8 +13,7 @@ const LINE_WIDTH = 3;
 const DOT_SIZE = 14;
 
 /**
- * Vẽ viền 4 góc của trang lên preview bằng View thuần (không cần module native như SVG,
- * nên chạy được trên mọi bản dev build). Preview dùng resizeMode "contain" nên toạ độ
+ * Vẽ viền 4 góc của trang lên preview bằng View thuần. Preview dùng resizeMode "contain" nên toạ độ
  * chuẩn hoá được quy đổi vào vùng ảnh thực sự hiển thị (có thể có viền hai bên).
  * Chỉ để nhìn; không nhận cảm ứng và ẩn khỏi trình đọc màn hình.
  */

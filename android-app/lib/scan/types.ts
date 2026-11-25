@@ -7,6 +7,10 @@ export type Quad = [Point, Point, Point, Point];
 export type ScanState =
   | 'READY'
   | 'NO_PAGE'
+  /** Khung gần như phẳng (camera bị che, hướng vào tường): docdetect_v3 báo low_contrast. */
+  | 'BLOCKED'
+  /** Một phần trang nằm ngoài khung hình. */
+  | 'CUT_OFF'
   | 'TOO_DARK'
   | 'BLUR'
   | 'TILT'
@@ -24,11 +28,13 @@ export type FrameMetrics = {
   brightness: number;
   /** Phương sai Laplacian: càng lớn càng nét. */
   sharpness: number;
+  /** Khung gần như phẳng, không thể có trang (docdetect_v3 reason = low_contrast). */
+  blocked?: boolean;
 };
 
 export type QualityResult = {
   state: ScanState;
-  /** Hướng cần dịch điện thoại khi state là OFF_CENTER. */
+  /** Hướng cần dịch điện thoại khi state là OFF_CENTER hoặc CUT_OFF. */
   direction?: Direction;
 };
 

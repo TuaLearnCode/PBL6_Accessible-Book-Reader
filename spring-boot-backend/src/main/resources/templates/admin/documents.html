@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments :: pagehead('Tài liệu')}"></head>
+<body>
+<header th:replace="~{admin/fragments :: topnav('documents')}"></header>
+<main class="container">
+
+  <h1>Tài liệu</h1>
+  <div th:replace="~{admin/fragments :: flash}"></div>
+  <form class="filters" method="get" th:action="@{/admin/documents}">
+    <label>Tìm theo tên tài liệu
+      <input type="search" name="q" th:value="${q}" placeholder="Nhập từ khóa">
+    </label>
+    <label>Trạng thái
+      <select name="status">
+        <option value="">Tất cả</option>
+        <option th:each="s : ${statuses}" th:value="${s}" th:text="${@adminFormat.label(s)}" th:selected="${s == status}"></option>
+      </select>
+    </label>
+    <input type="hidden" name="ownerId" th:if="${ownerId != null}" th:value="${ownerId}">
+    <button class="btn" type="submit">Lọc</button>
+    <a class="btn secondary" th:href="@{/admin/documents}">Xóa lọc</a>
+  </form>
+  <p th:if="${ownerId != null}">Đang lọc theo người dùng
+    <a th:href="@{/admin/users/{id}(id=${ownerId})}" class="mono" th:text="${@adminFormat.shortId(ownerId)}">id</a>.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Tên</th><th>Chủ sở hữu</th><th>Nguồn</th><th>Trạng thái</th><th class="num">Số trang</th><th>Ngày tải lên</th><th></th></tr>
+      </thead>
+      <tbody>
+        <tr th:each="d : ${documents.content}">
+          <td><a th:href="@{/admin/documents/{id}(id=${d.id})}" th:text="${d.title}">Tài liệu</a></td>
+          <td><a th:href="@{/admin/users/{id}(id=${d.ownerId})}" th:text="${@adminFormat.orDash(d.ownerEmail)}">email</a></td>
+          <td th:text="${@adminFormat.label(d.sourceType)}">pdf</td>
+          <td><span class="badge" th:classappend="${@adminFormat.badge(d.status)}" th:text="${@adminFormat.label(d.status)}">status</span></td>
+          <td class="num" th:text="${d.pageCount != null} ? ${d.pageCount} : '—'">--</td>
+          <td th:text="${@adminFormat.time(d.createdAt)}">--</td>
+          <td><a class="btn secondary small" th:href="@{/admin/documents/{id}(id=${d.id})}">Chi tiết</a></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(documents.content)}"><td colspan="7" class="empty">Không có tài liệu phù hợp.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div th:replace="~{admin/fragments :: pager(${pager})}"></div>
+</main>
+</body>
+</html>

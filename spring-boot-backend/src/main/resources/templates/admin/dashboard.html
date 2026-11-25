@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{admin/fragments :: pagehead('Tổng quan')}"></head>
+<body>
+<header th:replace="~{admin/fragments :: topnav('dashboard')}"></header>
+<main class="container">
+
+  <h1>Tổng quan hệ thống</h1>
+  <p class="subtitle">Cập nhật lúc <span th:text="${@adminFormat.time(status.serverTime)}">--</span></p>
+
+  <section aria-labelledby="status-title">
+    <h2 id="status-title">Tình trạng hiện tại</h2>
+    <div class="grid">
+      <div class="card stat">
+        <div class="label">AI service</div>
+        <div class="value"><span class="badge" th:classappend="${@adminFormat.badge(status.aiService)}" th:text="${status.aiService}">UP</span></div>
+        <div class="hint">Trả lời /health</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Người dùng</div>
+        <div class="value" th:text="${status.usersTotal}">0</div>
+        <div class="hint"><span th:text="${status.usersLocked}">0</span> tài khoản bị khóa</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Tài liệu đang xử lý</div>
+        <div class="value" th:text="${status.documentsInProgress}">0</div>
+        <div class="hint"><span th:text="${status.stuckJobs}">0</span> job bị treo (&gt; 30 phút)</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Job lỗi (24 giờ)</div>
+        <div class="value" th:text="${status.failedJobsLast24h}">0</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Log lỗi (24 giờ)</div>
+        <div class="value" th:text="${status.errorLogsLast24h}">0</div>
+        <div class="hint"><span th:text="${status.warningLogsLast24h}">0</span> cảnh báo</div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="ai-title">
+    <h2 id="ai-title">Xử lý AI trong <span th:text="${days}">7</span> ngày gần nhất</h2>
+    <form class="filters" method="get" th:action="@{/admin}">
+      <label>Khoảng thời gian
+        <select name="days">
+          <option value="1" th:selected="${days == 1}">1 ngày</option>
+          <option value="7" th:selected="${days == 7}">7 ngày</option>
+          <option value="30" th:selected="${days == 30}">30 ngày</option>
+          <option value="90" th:selected="${days == 90}">90 ngày</option>
+        </select>
+      </label>
+      <button class="btn secondary" type="submit">Xem</button>
+    </form>
+    <div class="grid">
+      <div class="card stat">
+        <div class="label">Tài liệu</div>
+        <div class="value" th:text="${stats.documents.total}">0</div>
+        <div class="hint">
+          <span th:text="${stats.documents.completed}">0</span> hoàn tất ·
+          <span th:text="${stats.documents.partial}">0</span> một phần ·
+          <span th:text="${stats.documents.failed}">0</span> thất bại ·
+          <span th:text="${stats.documents.inProgress}">0</span> đang xử lý
+        </div>
+      </div>
+      <div class="card stat">
+        <div class="label">Tỉ lệ thành công</div>
+        <div class="value" th:text="${@adminFormat.percent(stats.documents.successRate)}">--</div>
+        <div class="hint">hoàn tất / (hoàn tất + một phần + thất bại)</div>
+      </div>
+      <div class="card stat">
+        <div class="label">Thời gian xử lý job</div>
+        <div class="value" th:text="${@adminFormat.duration(stats.jobs.avgDurationMs)}">--</div>
+        <div class="hint">trung bình · lớn nhất <span th:text="${@adminFormat.duration(stats.jobs.maxDurationMs)}">--</span></div>
+      </div>
+      <div class="card stat">
+        <div class="label">Job</div>
+        <div class="value" th:text="${stats.jobs.total}">0</div>
+        <div class="hint">
+          <span th:text="${stats.jobs.completed}">0</span> xong ·
+          <span th:text="${stats.jobs.failed}">0</span> lỗi ·
+          <span th:text="${stats.jobs.running + stats.jobs.queued}">0</span> chạy/chờ ·
+          <span th:text="${stats.jobs.stuck}">0</span> treo
+        </div>
+      </div>
+      <div class="card stat">
+        <div class="label">Trang đã xử lý</div>
+        <div class="value" th:text="${stats.pages.completed}">0</div>
+        <div class="hint">
+          <span th:text="${stats.pages.failed}">0</span> lỗi ·
+          <span th:text="${stats.pages.pending}">0</span> chờ ·
+          trung bình <span th:text="${@adminFormat.duration(stats.pages.avgProcessingMs)}">--</span>/trang
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="failed-title">
+    <h2 id="failed-title">Job lỗi gần nhất</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Thời điểm</th><th>Tài liệu</th><th>Lỗi</th><th>Request</th></tr></thead>
+        <tbody>
+          <tr th:each="job : ${failedJobs}">
+            <td th:text="${@adminFormat.time(job.createdAt)}">--</td>
+            <td><a th:href="@{/admin/documents/{id}(id=${job.documentId})}" th:text="${job.documentTitle}">Tài liệu</a></td>
+            <td class="break" th:text="${@adminFormat.orDash(job.errorMessage)}">--</td>
+            <td class="mono" th:text="${@adminFormat.orDash(job.requestId)}">--</td>
+          </tr>
+          <tr th:if="${#lists.isEmpty(failedJobs)}"><td colspan="4" class="empty">Không có job lỗi.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><a th:href="@{/admin/ai/jobs(status='failed')}">Xem tất cả job lỗi</a></p>
+  </section>
+
+  <section aria-labelledby="errors-title">
+    <h2 id="errors-title">Log lỗi gần nhất</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Thời điểm</th><th>Sự kiện</th><th>Nội dung</th></tr></thead>
+        <tbody>
+          <tr th:each="log : ${errorLogs}">
+            <td th:text="${@adminFormat.time(log.createdAt)}">--</td>
+            <td th:text="${log.eventType}">event</td>
+            <td class="break" th:text="${log.message}">message</td>
+          </tr>
+          <tr th:if="${#lists.isEmpty(errorLogs)}"><td colspan="3" class="empty">Không có log lỗi.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><a th:href="@{/admin/logs(level='error')}">Xem tất cả log lỗi</a></p>
+  </section>
+</main>
+</body>
+</html>

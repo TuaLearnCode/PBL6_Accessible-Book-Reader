@@ -24,7 +24,7 @@
 **/.idea/
 **/__pycache__/
 **/.pytest_cache/
-**/.venv/
+**/.venv*/
 **/.packages/
 *.iml
 *.pyc

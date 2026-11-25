@@ -1,19 +1,68 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
-import { uploadDocument, type DocumentSource } from '../lib/api';
+import { uploadPdf, type DocumentSource } from '../lib/api';
+import { processCameraImage } from '../lib/camera/pipeline';
 import { formatSize } from '../lib/pickers';
+import { announce, announceNow } from '../lib/voice/announcer';
+import { MSG } from '../lib/voice/messages';
 
 export default function SourcePreviewScreen() {
   const { session, loading } = useAuth();
+  const accessToken = session?.access_token ?? null;
   const params = useLocalSearchParams<{
-    uri?: string; name?: string; mimeType?: string; size?: string; sourceType?: string;
+    uri?: string; name?: string; mimeType?: string; size?: string; sourceType?: string; prepared?: string;
+    autoProcess?: string;
+    /** Bản "Rõ chữ" để xem (OCR vẫn đọc `uri`). */
+    previewUri?: string;
   }>();
   const [uploading, setUploading] = useState(false);
+  const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const autoStarted = useRef(false);
+
+  /** Camera-mode: nắn trang, bố cục, Tesseract, ghép đoạn và lưu đều chạy trên máy; chỉ ảnh cắt hình/bảng/công thức được gửi đi mô tả. */
+  const recognizeOnDevice = useCallback(async () => {
+    if (!params.uri) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const { document, undescribed } = await processCameraImage(params.uri, {
+        alreadyPrepared: params.prepared === '1',
+        accessToken,
+        onStage: (s) => {
+          const text = {
+            preparing: MSG.preparing,
+            analyzing: MSG.analyzingPage,
+            describing: MSG.describing,
+            saving: MSG.saving,
+          }[s];
+          setStage(text);
+          // Xếp hàng sau câu đang đọc (vd. "Đã chụp ảnh xong") thay vì ngắt ngang.
+          if (s !== 'saving') announce(text);
+        },
+      });
+      if (undescribed > 0) announce(MSG.undescribed);
+      // Màn đọc sẽ hỏi "Ảnh đã xử lý xong, bạn có muốn bắt đầu đọc không?".
+      router.replace({ pathname: '/read/[documentId]', params: { documentId: document.id } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không nhận dạng được trang. Vui lòng thử lại.');
+      announceNow(MSG.recognizeFailed);
+    } finally {
+      setUploading(false);
+      setStage(null);
+    }
+  }, [accessToken, params.prepared, params.uri]);
+
+  // Ảnh vừa chụp (màn quét hoặc camera hệ thống): tự nhận dạng, người dùng không phải tìm nút.
+  useEffect(() => {
+    if (loading || !session || autoStarted.current) return;
+    if (params.autoProcess !== '1' || params.sourceType !== 'camera' || !params.uri) return;
+    autoStarted.current = true;
+    void recognizeOnDevice();
+  }, [loading, session, params.autoProcess, params.sourceType, params.uri, recognizeOnDevice]);
 
   if (loading) {
     return <SafeAreaView style={[styles.screen, styles.center]}><ActivityIndicator size="large" color="#175ba6" /></SafeAreaView>;
@@ -26,18 +75,20 @@ export default function SourcePreviewScreen() {
     : null;
   if (!uri || !name || !mimeType || !sourceType) return <Redirect href="/(tabs)" />;
 
-  const accessToken = session.access_token;
   const size = params.size ? Number(params.size) : null;
   const isImage = sourceType === 'camera';
 
   async function upload() {
     setUploading(true);
     setError(null);
+    announceNow(MSG.uploading);
     try {
-      await uploadDocument(accessToken, { uri: uri!, name: name!, mimeType: mimeType! }, sourceType!);
-      setDone(true);
+      const result = await uploadPdf(accessToken!, { uri: uri!, name: name!, mimeType: mimeType! });
+      // Màn đọc tự chờ Backend/AI xử lý xong rồi bắt đầu đọc.
+      router.replace({ pathname: '/read/[documentId]', params: { documentId: result.documentId } });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không thể tải tệp lên. Vui lòng thử lại.');
+      announceNow(MSG.uploadFailed);
     } finally {
       setUploading(false);
     }
@@ -53,7 +104,7 @@ export default function SourcePreviewScreen() {
             <Image
               accessibilityLabel="Ảnh xem trước tài liệu"
               resizeMode="contain"
-              source={{ uri }}
+              source={{ uri: params.previewUri || uri }}
               style={styles.image}
             />
           ) : (
@@ -63,45 +114,41 @@ export default function SourcePreviewScreen() {
           )}
           <Text style={styles.fileName}>{name}</Text>
           <Text style={styles.meta}>
-            {isImage ? 'Ảnh chụp' : 'Tệp PDF'} · {formatSize(size != null && !Number.isNaN(size) ? size : null)}
+            {isImage && params.prepared === '1'
+              ? 'Ảnh chụp · đã cắt theo trang'
+              : `${isImage ? 'Ảnh chụp' : 'Tệp PDF'} · ${formatSize(size != null && !Number.isNaN(size) ? size : null)}`}
           </Text>
         </View>
 
-        {done && (
-          <Text accessibilityLiveRegion="assertive" style={styles.success}>
-            Đã tải tài liệu lên thành công. Hệ thống sẽ xử lý để bạn nghe đọc ở bước tiếp theo.
-          </Text>
+        {isImage && (
+          <Text style={styles.note}>Ảnh được nhận dạng và lưu ngay trên điện thoại, không gửi lên máy chủ.</Text>
         )}
+        {stage && <Text accessibilityLiveRegion="polite" style={styles.stage}>{stage}</Text>}
         {error && <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
 
-        {done ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace('/(tabs)')}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
-          >
-            <Text style={styles.primaryText}>Về trang chủ</Text>
-          </Pressable>
-        ) : (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              disabled={uploading}
-              onPress={upload}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, uploading && styles.disabled]}
-            >
-              {uploading ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryText}>{error ? 'Thử tải lên lại' : 'Tải lên'}</Text>}
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={uploading}
-              onPress={() => router.back()}
-              style={({ pressed }) => [styles.outlineButton, pressed && styles.outlinePressed, uploading && styles.disabled]}
-            >
-              <Text style={styles.outlineText}>Chọn lại</Text>
-            </Pressable>
-          </>
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: uploading, busy: uploading }}
+          disabled={uploading}
+          onPress={isImage ? recognizeOnDevice : upload}
+          style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, uploading && styles.disabled]}
+        >
+          {uploading ? (
+            <ActivityIndicator color="#ffffff" />
+          ) : (
+            <Text style={styles.primaryText}>
+              {isImage ? (error ? 'Nhận dạng lại' : 'Nhận dạng và đọc') : error ? 'Thử tải lên lại' : 'Tải lên và đọc'}
+            </Text>
+          )}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          disabled={uploading}
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.outlineButton, pressed && styles.outlinePressed, uploading && styles.disabled]}
+        >
+          <Text style={styles.outlineText}>Chọn lại</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -118,7 +165,8 @@ const styles = StyleSheet.create({
   pdfText: { color: '#175ba6', fontSize: 30, fontWeight: '700' },
   fileName: { color: '#17232e', fontSize: 18, fontWeight: '600', marginTop: 16 },
   meta: { color: '#405565', fontSize: 16, marginTop: 4 },
-  success: { color: '#285f38', fontSize: 17, lineHeight: 24, marginTop: 16 },
+  note: { color: '#405565', fontSize: 16, lineHeight: 22, marginTop: 16 },
+  stage: { color: '#17365d', fontSize: 18, fontWeight: '600', marginTop: 16 },
   error: { color: '#8b1a1a', backgroundColor: '#fdecec', borderRadius: 8, fontSize: 16, lineHeight: 22, marginTop: 16, padding: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: '#175ba6', borderRadius: 10, justifyContent: 'center', marginTop: 24, minHeight: 54 },
   primaryPressed: { backgroundColor: '#10467f' },

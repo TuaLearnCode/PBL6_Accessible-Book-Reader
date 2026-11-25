@@ -1,14 +1,11 @@
 package com.pbl6.reading.service;
 
-import com.pbl6.reading.dto.PageResponse;
 import com.pbl6.reading.dto.ProfileResponse;
 import com.pbl6.reading.dto.UpdateProfileRequest;
 import com.pbl6.reading.entity.Profile;
 import com.pbl6.reading.exception.ResourceNotFoundException;
 import com.pbl6.reading.repository.ProfileRepository;
 import java.util.UUID;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,13 +33,6 @@ public class ProfileService {
             profile.setReadingSpeed(request.readingSpeed());
         }
         return toResponse(profileRepository.save(profile));
-    }
-
-    @Transactional(readOnly = true)
-    public PageResponse<ProfileResponse> findAll(int page, int size) {
-        return PageResponse.from(profileRepository
-            .findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")))
-            .map(this::toResponse));
     }
 
     private Profile findById(UUID id) {

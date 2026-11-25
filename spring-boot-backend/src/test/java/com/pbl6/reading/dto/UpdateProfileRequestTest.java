@@ -16,8 +16,10 @@ class UpdateProfileRequestTest {
     }
 
     @Test
-    void rejectsReadingSpeedOutsideSchemaRange() {
-        assertThat(validator.validate(new UpdateProfileRequest(null, new BigDecimal("3.01")))).isNotEmpty();
+    void rejectsReadingSpeedAboveReaderMaximum() {
+        // Bộ đọc trên app chỉ hỗ trợ tối đa 2.50x.
+        assertThat(validator.validate(new UpdateProfileRequest(null, new BigDecimal("2.75")))).isNotEmpty();
+        assertThat(validator.validate(new UpdateProfileRequest(null, new BigDecimal("2.50")))).isEmpty();
     }
 
     @Test

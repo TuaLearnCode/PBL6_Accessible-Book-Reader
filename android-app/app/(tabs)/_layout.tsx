@@ -33,6 +33,10 @@ export default function TabsLayout() {
         options={{ title: 'Trang chủ', tabBarAccessibilityLabel: 'Trang chủ, chọn nguồn đọc' }}
       />
       <Tabs.Screen
+        name="library"
+        options={{ title: 'Thư viện', tabBarAccessibilityLabel: 'Thư viện tài liệu đã tải lên' }}
+      />
+      <Tabs.Screen
         name="profile"
         options={{ title: 'Hồ sơ', tabBarAccessibilityLabel: 'Hồ sơ cá nhân' }}
       />

@@ -2,7 +2,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import type { DocumentSource } from './api';
 
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+/** Giới hạn upload PDF của Backend. Ảnh chụp xử lý trên máy (tự thu nhỏ) nên không bị giới hạn. */
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 export type PickedSource = {
   uri: string;
@@ -18,7 +19,7 @@ export type PickResult =
   | { status: 'error'; message: string };
 
 function checkSize(size: number | null | undefined): string | null {
-  if (size != null && size > MAX_UPLOAD_BYTES) {
+  if (size != null && size > MAX_PDF_BYTES) {
     return 'Tệp vượt quá dung lượng tối đa 20MB.';
   }
   return null;
@@ -28,8 +29,6 @@ function fromImageAsset(asset: ImagePicker.ImagePickerAsset): PickResult {
   const mimeType = asset.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
   const extension = mimeType === 'image/png' ? 'png' : 'jpg';
   const size = asset.fileSize ?? null;
-  const sizeError = checkSize(size);
-  if (sizeError) return { status: 'error', message: sizeError };
   return {
     status: 'picked',
     source: {
