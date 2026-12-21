@@ -4,3 +4,6 @@ dist/
 .gradle/
 .gradle-home/
 npm-debug.log*
+# Emscripten SDK / OpenCV wasm (modules/docscan/wasm/build-wasm.ps1)
+.tools/
+modules/docscan/wasm/build/

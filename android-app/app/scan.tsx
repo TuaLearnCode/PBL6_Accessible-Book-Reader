@@ -1,3 +1,4 @@
+import { File, Paths } from 'expo-file-system';
 import { Redirect, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -16,6 +17,7 @@ import { Camera, useFrameOutput, usePhotoOutput, type CameraRef } from 'react-na
 import { scheduleOnRN } from 'react-native-worklets';
 import MetricsPanel, { type DisplayMetrics } from '../components/MetricsPanel';
 import PageOverlay from '../components/PageOverlay';
+import WasmCameraView, { type WasmCameraHandle, type WasmFrame } from '../components/WasmCameraView';
 import { useAuth } from '../contexts/AuthContext';
 import { useCameraSession } from '../hooks/useCameraSession';
 import { DocScan, isDocScanAvailable } from '../modules/docscan';
@@ -30,6 +32,29 @@ import { speakNow, stopSpeaking, vietnameseSpeaker } from '../lib/scan/speech';
 import { THRESHOLDS } from '../lib/scan/thresholds';
 import type { FrameMetrics, QualityResult, Quad } from '../lib/scan/types';
 import { createVoiceGuide, messageFor } from '../lib/scan/voiceGuide';
+import { ENGINE_BUILT } from '../lib/scan/web/scannerPage.generated';
+
+/**
+ * Nguồn detect khung của camera-mode:
+ *  - 'wasm'  : camera + docdetect_v3 (Emscripten -> WebAssembly) trong WebView (WasmCameraView). Mặc định.
+ *  - 'native': VisionCamera + docdetect_v3 qua JNI (DocScan.detectRgba). Dự phòng khi engine wasm/camera WebView lỗi.
+ */
+type DetectEngine = 'wasm' | 'native';
+
+/** Một lần detect, đã quy về dạng chung cho cả hai nguồn. */
+type Detection = {
+  corners: Corners | null;
+  /** docdetect_v3 báo ảnh quá phẳng/tối (reason = low_contrast). */
+  blocked: boolean;
+  sharpness: number;
+  /** Cỡ khung detect (đã xoay thẳng đứng). */
+  width: number;
+  height: number;
+  /** Đo độ sáng vùng trang theo khung đang theo dõi. */
+  brightness: (quad: Quad | null) => number;
+};
+
+const DD3_REASON_LOW_CONTRAST = 2;
 
 type Display = DisplayMetrics & { quad: Quad | null; aspect: number };
 const EMPTY_DISPLAY: Display = { quad: null, geometry: null, brightness: 0, sharpness: 0, fps: 0, aspect: 9 / 16 };
@@ -55,6 +80,25 @@ function toViewPoint(p: { x: number; y: number }, aspect: number, view: { width:
   };
 }
 
+/** Ngược của toViewPoint: điểm trên view -> điểm chuẩn hoá trên khung camera (kẹp vào 0..1). */
+function toFramePoint(p: { x: number; y: number }, aspect: number, view: { width: number; height: number }) {
+  const viewAspect = view.width / view.height;
+  const shownWidth = viewAspect > aspect ? view.height * aspect : view.width;
+  const shownHeight = viewAspect > aspect ? view.height : view.width / aspect;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return {
+    x: clamp((p.x - (view.width - shownWidth) / 2) / shownWidth),
+    y: clamp((p.y - (view.height - shownHeight) / 2) / shownHeight),
+  };
+}
+
+/** Ghi JPEG base64 (ảnh chụp từ WebView) ra file cache, trả file:// URI. */
+async function writeJpegToCache(base64: string): Promise<string> {
+  const file = new File(Paths.cache, `chup-${Date.now()}.jpg`);
+  await file.write(base64, { encoding: 'base64' });
+  return file.uri;
+}
+
 export default function ScanScreen() {
   const { session, loading } = useAuth();
   const { hasPermission, canRequestPermission, requestPermission, isActive } = useCameraSession();
@@ -70,7 +114,12 @@ export default function ScanScreen() {
   const [torch, setTorch] = useState(false);
   /** Camera đã chạy (onStarted): chỉ khi đó mới đặt đèn, đặt sớm CameraX báo "Camera is not active". */
   const [cameraRunning, setCameraRunning] = useState(false);
+  /** Chưa build engine wasm thì dùng thẳng đường JNI. */
+  const [engine, setEngine] = useState<DetectEngine>(ENGINE_BUILT ? 'wasm' : 'native');
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
   const cameraRef = useRef<CameraRef>(null);
+  const wasmRef = useRef<WasmCameraHandle>(null);
   const viewSize = useRef({ width: 0, height: 0 });
   /** Trang và tỷ lệ khung gần nhất, để lấy nét vào giữa trang. */
   const lastFrame = useRef<{ quad: Quad | null; aspect: number }>({ quad: null, aspect: 9 / 16 });
@@ -91,20 +140,26 @@ export default function ScanScreen() {
 
   /** Lấy nét: ưu tiên giữa trang đang thấy, không có trang thì tại điểm chạm (hoặc giữa màn hình). */
   const focusCamera = useCallback(async (tap?: { x: number; y: number }, announce = true) => {
-    const camera = cameraRef.current;
     const view = viewSize.current;
-    if (!camera || view.width === 0) return;
+    if (view.width === 0) return;
     const { quad, aspect } = lastFrame.current;
-    const point = quad
-      ? toViewPoint(
-          { x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4, y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4 },
-          aspect,
-          view,
-        )
-      : tap ?? { x: view.width / 2, y: view.height / 2 };
+    // Điểm lấy nét chuẩn hoá trên khung camera.
+    const center = quad
+      ? { x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4, y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4 }
+      : tap
+        ? toFramePoint(tap, aspect, view)
+        : { x: 0.5, y: 0.5 };
+    if (engineRef.current === 'wasm') {
+      if (!wasmRef.current) return;
+      if (announce) speakNow('Đang lấy nét');
+      wasmRef.current.focus(center);
+      return;
+    }
+    const camera = cameraRef.current;
+    if (!camera) return;
     if (announce) speakNow('Đang lấy nét');
     try {
-      await camera.focusTo(point);
+      await camera.focusTo(toViewPoint(center, aspect, view));
     } catch (e) {
       console.warn('[scan] Không lấy nét được:', e);
     }
@@ -117,11 +172,20 @@ export default function ScanScreen() {
     setProcessing(true);
     setError(null);
     speakNow('Đang chụp. Vui lòng giữ yên');
+    const fromWasm = engineRef.current === 'wasm';
     try {
       // Khung Tracker ngay lúc bấm chụp: nếu detect lại trên ảnh chụp lệch nhiều thì tin khung này hơn.
       const hint = captureHint.current;
-      const file = await photoOutput.capturePhotoToFile({}, {});
-      const photoUri = file.filePath.startsWith('file://') ? file.filePath : `file://${file.filePath}`;
+      let photoUri: string;
+      if (fromWasm) {
+        // Camera WebView: lấy nguyên khung video (cùng tỉ lệ với khung detect nên khung Tracker vẫn khớp).
+        if (!wasmRef.current) throw new Error('Camera chưa sẵn sàng');
+        const shot = await wasmRef.current.capture();
+        photoUri = await writeJpegToCache(shot.data);
+      } else {
+        const file = await photoOutput.capturePhotoToFile({}, {});
+        photoUri = file.filePath.startsWith('file://') ? file.filePath : `file://${file.filePath}`;
+      }
       speakNow(CAPTURED_MESSAGE);
       // Detect lại + nắn phẳng + dựng thẳng + bản "Rõ chữ" ngay trên máy (dây chuyền của doclayout/Scan).
       const result = await preparePageImage(photoUri, hint);
@@ -145,6 +209,8 @@ export default function ScanScreen() {
       // Hiển thị tối đa một đoạn ngắn; chỉ đọc to một câu cố định, không đọc nguyên thông báo lỗi thô.
       setError(raw ? `Không thể chụp ảnh: ${raw.slice(0, 200)}` : 'Không thể chụp ảnh. Vui lòng thử lại.');
       speakNow('Không thể chụp ảnh. Vui lòng thử lại');
+      // WebView giữ khung hình đứng yên sau khi chụp: chạy lại camera + detect.
+      if (fromWasm) wasmRef.current?.resume();
     } finally {
       setProcessing(false);
       capturing.current = false;
@@ -152,18 +218,24 @@ export default function ScanScreen() {
     }
   }, [autoCapture, photoOutput]);
 
-  const handleAnalysis = useCallback(
-    (frameBytes: ArrayBufferLike | Uint8Array, width: number, height: number) => {
-      if (capturing.current || !isDocScanAvailable) return;
+  /** Báo lỗi nhận diện lên màn hình (không nuốt lỗi); người dùng vẫn có nút chụp thủ công. */
+  const reportAnalysisError = useCallback((message: string) => {
+    console.warn('[scan] Lỗi phân tích khung hình:', message);
+    setAnalysisError((prev) => (prev === message ? prev : message));
+  }, []);
+
+  /**
+   * Phần chung của hai nguồn detect (wasm / JNI): Tracker lọc khung qua các lần detect, đánh giá chất lượng, giọng nói,
+   * tự chụp và cập nhật UI.
+   */
+  const processDetection = useCallback(
+    (detection: Detection) => {
+      if (capturing.current) return;
       try {
         const now = Date.now();
+        const { width, height } = detection;
         const aspect = width / height;
-        // Dữ liệu đi qua worklet dưới dạng ArrayBuffer; dựng lại Uint8Array ở luồng JS.
-        const data = frameBytes instanceof Uint8Array ? frameBytes : new Uint8Array(frameBytes);
-        // docdetect_v3 (C++) tìm 4 góc trang và đo độ nét; Tracker lọc khung qua các lần detect.
-        const detected = DocScan.detectRgba(data, width, height);
-        const corners = detected.found && detected.corners ? detected.corners.flatMap((p) => [p.x, p.y]) : null;
-        updateTracker(tracker.current, corners, now);
+        updateTracker(tracker.current, detection.corners, now);
         const dt = lastAnalysisAt.current ? Math.min(100, now - lastAnalysisAt.current) : 16;
         lastAnalysisAt.current = now;
         const tracked = stepTracker(tracker.current, now, dt);
@@ -173,9 +245,9 @@ export default function ScanScreen() {
         // Độ sáng đo trong vùng trang đã theo dõi.
         const raw: FrameMetrics = {
           quad,
-          brightness: pageBrightness(data, width, height, quad),
-          sharpness: detected.sharpness,
-          blocked: detected.reason === 'low_contrast',
+          brightness: detection.brightness(quad),
+          sharpness: detection.sharpness,
+          blocked: detection.blocked,
         };
         const metrics = stabilizer.smoothMetrics(raw);
         const result = stabilizer.settle(evaluateQuality(metrics, aspect));
@@ -214,16 +286,80 @@ export default function ScanScreen() {
         }
         if (shouldCapture) void capture();
       } catch (e) {
-        // Không nuốt lỗi: hiện lên màn hình để biết OpenCV/khung hình có vấn đề.
-        // Người dùng vẫn có nút chụp thủ công.
-        const message = e instanceof Error ? e.message : String(e);
-        console.warn('[scan] Lỗi phân tích khung hình:', message);
-        setAnalysisError((prev) => (prev === message ? prev : message));
+        reportAnalysisError(e instanceof Error ? e.message : String(e));
         return;
       }
       setAnalysisError((prev) => (prev === null ? prev : null));
     },
-    [autoCapture, capture, focusCamera, stabilizer, voice],
+    [autoCapture, capture, focusCamera, reportAnalysisError, stabilizer, voice],
+  );
+
+  /** Đường dự phòng: khung YUV của VisionCamera (đã thu nhỏ thành RGBA) -> docdetect_v3 qua JNI. */
+  const handleAnalysis = useCallback(
+    (frameBytes: ArrayBufferLike | Uint8Array, width: number, height: number) => {
+      if (capturing.current || !isDocScanAvailable) return;
+      // Dữ liệu đi qua worklet dưới dạng ArrayBuffer; dựng lại Uint8Array ở luồng JS.
+      const data = frameBytes instanceof Uint8Array ? frameBytes : new Uint8Array(frameBytes);
+      let detected;
+      try {
+        detected = DocScan.detectRgba(data, width, height);
+      } catch (e) {
+        reportAnalysisError(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      processDetection({
+        corners: detected.found && detected.corners ? detected.corners.flatMap((p) => [p.x, p.y]) : null,
+        blocked: detected.reason === 'low_contrast',
+        sharpness: detected.sharpness,
+        width,
+        height,
+        brightness: (quad) => pageBrightness(data, width, height, quad),
+      });
+    },
+    [processDetection, reportAnalysisError],
+  );
+
+  /** Đường mặc định: docdetect_v3 (WebAssembly) đã detect trong WebView, chỉ nhận kết quả. */
+  const handleWasmFrame = useCallback(
+    (frame: WasmFrame) => {
+      const d = frame.detection;
+      processDetection({
+        corners: d.found && d.corners.length === 8 ? d.corners : null,
+        blocked: d.reason === DD3_REASON_LOW_CONTRAST,
+        sharpness: d.sharpness,
+        width: frame.width,
+        height: frame.height,
+        // Worker đo trong vùng trang vừa detect (không phải khung Tracker) để khỏi gửi điểm ảnh qua cầu nối.
+        brightness: () => frame.brightness,
+      });
+    },
+    [processDetection],
+  );
+
+  /** Engine wasm / camera WebView không chạy được: chuyển sang VisionCamera + JNI. */
+  const fallbackToNative = useCallback((reason: string) => {
+    if (engineRef.current === 'native') return;
+    console.warn('[scan] Chuyển sang detect qua JNI:', reason);
+    engineRef.current = 'native';
+    setEngine('native');
+    setCameraRunning(false);
+    stabilizer.reset();
+    tracker.current = createTracker();
+    lastAnalysisAt.current = 0;
+    captureHint.current = null;
+  }, [stabilizer]);
+
+  const onWasmEngine = useCallback(
+    (ok: boolean, info?: string) => {
+      if (ok) console.log('[scan] docdetect_v3 wasm', info ?? '');
+      else fallbackToNative(`engine wasm: ${info ?? 'không rõ'}`);
+    },
+    [fallbackToNative],
+  );
+
+  const onWasmError = useCallback(
+    (message: string) => fallbackToNative(`camera WebView: ${message}`),
+    [fallbackToNative],
   );
 
   const frameOutput = useFrameOutput({
@@ -323,6 +459,18 @@ export default function ScanScreen() {
     speakNow(torch ? 'Đã bật đèn' : 'Đã tắt đèn');
   }, [torch]);
 
+  // Camera WebView: đặt đèn khi camera đã chạy (VisionCamera đặt qua prop torchMode).
+  useEffect(() => {
+    if (engine === 'wasm' && cameraRunning) wasmRef.current?.setTorch(torch);
+  }, [cameraRunning, engine, torch]);
+
+  const onWasmTorch = useCallback((on: boolean, ok: boolean, message?: string) => {
+    if (ok || !on) return;
+    console.warn('[scan] Không bật được đèn (WebView):', message);
+    setTorch(false);
+    speakNow('Điện thoại này không bật được đèn. Hãy tới chỗ sáng hơn');
+  }, []);
+
   const onCameraError = useCallback((e: Error) => {
     // Lệnh đèn tới khi camera vừa tắt/chưa chạy xong: vô hại, đèn được đặt lại khi camera chạy (onStarted).
     if (/not active/i.test(e.message)) return;
@@ -378,18 +526,36 @@ export default function ScanScreen() {
 
   return (
     <View style={styles.screen}>
-      <Camera
-        ref={cameraRef}
-        style={StyleSheet.absoluteFill}
-        device="back"
-        isActive={isActive}
-        outputs={[photoOutput, frameOutput]}
-        resizeMode="contain"
-        torchMode={cameraRunning ? (torch ? 'on' : 'off') : undefined}
-        onStarted={onCameraStarted}
-        onStopped={onCameraStopped}
-        onError={onCameraError}
-      />
+      {engine === 'wasm' ? (
+        // WebView chỉ tồn tại khi màn hình đang hiển thị: gỡ ra là camera tắt theo.
+        isActive && (
+          <WasmCameraView
+            ref={wasmRef}
+            intervalMs={THRESHOLDS.analysisIntervalMs}
+            detectSide={THRESHOLDS.analysisLongSide}
+            onEngine={onWasmEngine}
+            onCameraStarted={onCameraStarted}
+            onCameraStopped={onCameraStopped}
+            onFrame={handleWasmFrame}
+            onDetectError={reportAnalysisError}
+            onTorch={onWasmTorch}
+            onError={onWasmError}
+          />
+        )
+      ) : (
+        <Camera
+          ref={cameraRef}
+          style={StyleSheet.absoluteFill}
+          device="back"
+          isActive={isActive}
+          outputs={[photoOutput, frameOutput]}
+          resizeMode="contain"
+          torchMode={cameraRunning ? (torch ? 'on' : 'off') : undefined}
+          onStarted={onCameraStarted}
+          onStopped={onCameraStopped}
+          onError={onCameraError}
+        />
+      )}
       <PageOverlay quad={display.quad} aspect={display.aspect} ready={quality.state === 'READY'} />
       {/* Chạm bất kỳ đâu trên khung camera để lấy nét (vào giữa trang nếu đang thấy trang). */}
       <Pressable

@@ -56,6 +56,32 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-11-25 — Camera-mode: detect khung bằng docdetect_v3 biên dịch sang WebAssembly (Emscripten)
+
+- **Tên chức năng:** Màn quét detect khung trang bằng docdetect_v3 (C++) biên dịch sang WebAssembly bằng Emscripten. Hermes không chạy được WebAssembly nên camera (getUserMedia) và engine wasm (Web Worker) chạy trong WebView như doclayout/Scan; Tracker, đánh giá chất lượng, giọng nói, tự chụp và bước nắn phẳng/OCR sau khi chụp giữ nguyên. Engine wasm chưa build, lỗi khi nạp, hoặc camera WebView không mở được thì tự chuyển về VisionCamera + docdetect_v3 qua JNI. Cần cài Emscripten SDK rồi chạy `npm run build:wasm`, sau đó build lại ứng dụng (thêm `react-native-webview`).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/modules/docscan/wasm/scan_api.cpp`: cầu nối Emscripten `scan_detect` / `scan_version` bọc `dd3_detect` (dùng chung mã nguồn docdetect_v3 với bản JNI)
+- `android-app/modules/docscan/wasm/build-wasm.ps1`: build OpenCV core + imgproc cho wasm (lần đầu, tự tải mã nguồn 4.10.0) và docdetect_v3 thành `build/docdetect.js` (SINGLE_FILE, SIMD), rồi sinh lại trang camera; lưu UTF-8 có BOM để Windows PowerShell 5.1 đọc đúng
+- `android-app/web/scanner/index.html`: khung trang camera trong WebView
+- `android-app/web/scanner/page.js`: getUserMedia, vòng detect gửi Worker, chụp nguyên khung (JPEG base64), đèn và lấy nét qua constraints
+- `android-app/web/scanner/worker.js`: Web Worker nạp engine wasm, detect và đo độ sáng vùng trang
+- `android-app/scripts/build-scanner-web.mjs`: gói trang + engine thành chuỗi HTML (chỉ ASCII)
+- `android-app/lib/scan/web/scannerPage.generated.ts`: trang camera đã gói kèm engine wasm (sinh tự động)
+- `android-app/components/WasmCameraView.tsx`: WebView camera + detect wasm, API capture / resume / setTorch / focus
+- `android-app/vitest.config.mjs`: bỏ qua `.tools/` (test riêng của Emscripten SDK)
+- `android-app/metro.config.js`: Metro không quét `.tools/`
+- `.easignore`: EAS Build bỏ `android-app/.tools/` (2+ GB) và các phần monorepo không cần cho APK (gói tải lên từ 2,5 GB còn ~70 MB)
+
+### CHANGED
+
+- `android-app/app/scan.tsx`: detect mặc định bằng wasm (WasmCameraView), tách phần xử lý kết quả detect dùng chung cho hai nguồn, tự chuyển về VisionCamera + JNI khi engine wasm hoặc camera WebView lỗi
+- `android-app/package.json`: thêm `react-native-webview`, script `build:scanner`, `build:wasm`
+- `android-app/package-lock.json`: khoá phiên bản `react-native-webview`
+- `android-app/.gitignore`: bỏ qua `.tools/` (Emscripten, OpenCV wasm) và `modules/docscan/wasm/build/`
+
 ## 2026-11-25 — Sửa lỗi APK thiếu quyền micro (không hiện hộp thoại "Cho phép")
 
 - **Tên chức năng:** APK build ngày 25/11 không có quyền `RECORD_AUDIO` nên Android từ chối ngay mà không hiện hộp thoại xin quyền micro (app chỉ còn đường "Mở cài đặt"). Nguyên nhân: `expo-image-picker` cấu hình `"microphonePermission": false` sẽ xoá quyền `RECORD_AUDIO` khỏi manifest, đè lên quyền mà `expo-speech-recognition` và `android.permissions` khai báo. Cần build lại ứng dụng.

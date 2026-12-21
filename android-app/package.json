@@ -6,7 +6,9 @@
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:scanner": "node scripts/build-scanner-web.mjs",
+    "build:wasm": "powershell -ExecutionPolicy Bypass -File modules/docscan/wasm/build-wasm.ps1"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
@@ -39,6 +41,7 @@
     "react-native-vision-camera": "^5.2.4",
     "react-native-vision-camera-worklets": "^5.2.4",
     "react-native-web": "~0.21.0",
+    "react-native-webview": "^14.0.1",
     "react-native-worklets": "0.13.0"
   },
   "devDependencies": {

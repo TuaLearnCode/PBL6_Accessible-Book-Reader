@@ -1,0 +1,40 @@
+# EAS Build dùng file này THAY CHO .gitignore khi nén mã nguồn (giới hạn 2 GB). Giữ các quy tắc của .gitignore và
+# android-app/.gitignore, rồi bỏ thêm những gì build Android không cần.
+
+# ---- Như .gitignore ----
+.env
+.env.*
+!.env.example
+**/local.properties
+*.local.txt
+/hướng dẫn/
+/Tài liệu dự án/
+/data/
+**/target/
+**/build/
+**/.gradle/
+**/.gradle-home/
+**/.idea/
+**/__pycache__/
+**/.pytest_cache/
+**/.venv*/
+**/.packages/
+*.iml
+*.pyc
+node_modules/
+
+# ---- Như android-app/.gitignore ----
+android-app/.expo/
+android-app/dist/
+npm-debug.log*
+
+# ---- Chỉ để build APK: bỏ các phần khác của monorepo ----
+/ai-service/
+/spring-boot-backend/
+/doclayout/
+/.github/
+/*.docx
+# Emscripten SDK + OpenCV wasm (2+ GB) và mã C++ cầu nối wasm: engine đã nằm sẵn trong
+# android-app/lib/scan/web/scannerPage.generated.ts.
+android-app/.tools/
+android-app/modules/docscan/wasm/
