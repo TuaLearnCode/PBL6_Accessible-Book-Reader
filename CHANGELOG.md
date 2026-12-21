@@ -56,6 +56,20 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-12-21 — Sửa lỗi build do expo-doctor báo lệch phiên bản gói
+
+- **Tên chức năng:** Ứng dụng Android: đưa các gói về đúng phiên bản Expo SDK 58 yêu cầu.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/package.json`: nâng `expo`, `expo-router`, `expo-dev-client`, `expo-secure-store`, `expo-status-bar`, `expo-updates`, `react-native`, `react-native-screens`, `react-native-worklets` theo `npx expo install --fix`.
+- `android-app/package-lock.json`: cập nhật theo các phiên bản mới.
+
+### FIX
+
+- Build không còn dừng ở bước `expo doctor` (20/20 kiểm tra đạt).
+
 ## 2026-11-25 — Camera-mode: detect khung bằng docdetect_v3 biên dịch sang WebAssembly (Emscripten)
 
 - **Tên chức năng:** Màn quét detect khung trang bằng docdetect_v3 (C++) biên dịch sang WebAssembly bằng Emscripten. Hermes không chạy được WebAssembly nên camera (getUserMedia) và engine wasm (Web Worker) chạy trong WebView như doclayout/Scan; Tracker, đánh giá chất lượng, giọng nói, tự chụp và bước nắn phẳng/OCR sau khi chụp giữ nguyên. Engine wasm chưa build, lỗi khi nạp, hoặc camera WebView không mở được thì tự chuyển về VisionCamera + docdetect_v3 qua JNI. Cần cài Emscripten SDK rồi chạy `npm run build:wasm`, sau đó build lại ứng dụng (thêm `react-native-webview`).
