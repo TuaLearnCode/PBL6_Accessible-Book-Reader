@@ -31,7 +31,6 @@ npm-debug.log*
 # ---- Chỉ để build APK: bỏ các phần khác của monorepo ----
 /ai-service/
 /spring-boot-backend/
-/doclayout/
 /.github/
 /*.docx
 # Emscripten SDK + OpenCV wasm (2+ GB) và mã C++ cầu nối wasm: engine đã nằm sẵn trong

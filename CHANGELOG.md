@@ -56,6 +56,17 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-12-21 — Xóa thư mục doclayout khỏi dự án
+
+- **Tên chức năng:** Dọn mã nguồn: bỏ bản sao `doclayout/Scan` không được build sử dụng (mã gốc ở https://github.com/Algorit-loop/Scan).
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `doclayout/Scan`: xóa thư mục và bỏ khỏi git.
+- `.easignore`: bỏ dòng loại trừ `/doclayout/`.
+- `README.md`: đổi liên kết `doclayout/Scan` sang repo trên GitHub.
+
 ## 2026-12-21 — Sửa lỗi build do expo-doctor báo lệch phiên bản gói
 
 - **Tên chức năng:** Ứng dụng Android: đưa các gói về đúng phiên bản Expo SDK 58 yêu cầu.

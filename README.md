@@ -88,7 +88,7 @@ Các cache Gradle cũ vẫn được giữ nguyên trong `android-app/.gradle/` 
 
 ### Camera-mode: xử lý trên điện thoại, mô tả hình bằng ChatGPT
 
-Luồng thống nhất **phát hiện trang → phân tích bố cục → đọc**, dùng logic của [doclayout/Scan](doclayout/Scan/README.md) (detect, Tracker, nắn phẳng, hướng trang, bố cục, khử bóng + Tesseract, ghép đoạn/tách câu) chạy native trong module `android-app/modules/docscan`, rồi trình bày lại nội dung theo đúng thứ tự xuất hiện và đọc bằng màn đọc hiện có.
+Luồng thống nhất **phát hiện trang → phân tích bố cục → đọc**, dùng logic của [doclayout/Scan](https://github.com/Algorit-loop/Scan) (detect, Tracker, nắn phẳng, hướng trang, bố cục, khử bóng + Tesseract, ghép đoạn/tách câu) chạy native trong module `android-app/modules/docscan`, rồi trình bày lại nội dung theo đúng thứ tự xuất hiện và đọc bằng màn đọc hiện có.
 
 ```
 màn quét   khung camera (RGBA 256 px) → docdetect_v3 → Tracker (One Euro, xác nhận 2 lần, "đứng yên")
