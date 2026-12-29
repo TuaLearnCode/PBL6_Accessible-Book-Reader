@@ -183,3 +183,12 @@ export function stepTracker(t: TrackerState, now: number, dt: number): TrackerFr
 export function currentTracked(t: TrackerState, now: number): Corners | null {
   return t.target && now - t.lastSeen <= t.o.holdMs ? t.target.slice() : null;
 }
+
+/**
+ * Tiến độ 0..1 tới lúc Tracker báo "đứng yên" (`steadyMs`), tăng đều theo thời gian: dùng cho thanh tiến độ tự chụp.
+ * Mất dấu, chưa có khung hoặc vừa dời máy thì về 0.
+ */
+export function steadyProgress(t: TrackerState, now: number): number {
+  if (!t.target || now - t.lastSeen > t.o.holdMs || !Number.isFinite(t.steadySince)) return 0;
+  return Math.min(1, Math.max(0, (now - t.steadySince) / t.o.steadyMs));
+}

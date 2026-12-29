@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useProfile } from '../contexts/ProfileContext';
-import type { DocumentDetail, ReadingSession } from '../lib/api';
+import { classifyTexts, isBackendConfigured, type DocumentDetail, type ReadingSession } from '../lib/api';
+import { getContentCheck, saveContentCheck } from '../lib/moderation/checkedStore';
+import { checkDocumentContent, contentNotice, type ContentNotice } from '../lib/moderation/contentCheck';
 import { expoTts } from '../lib/reader/chunkSpeaker';
 import { ReadingController, type ReaderPosition, type ReaderState } from '../lib/reader/ReadingController';
-import { readerSourceFor } from '../lib/reader/sources';
+import { readerSourceFor, type ReaderSource } from '../lib/reader/sources';
 import {
   applyCommand,
   parseVoiceCommand,
@@ -27,9 +29,72 @@ export function startQuestionFor(sourceType: DocumentDetail['sourceType'] | unde
   return `${what} đã xử lý xong, bạn có muốn bắt đầu đọc không? Hãy nói bắt đầu.`;
 }
 
+export type { ContentNotice };
+
+/** Quá thời gian này thì bỏ qua kiểm tra nội dung, không để người dùng chờ lâu mới được đọc. */
+const CONTENT_CHECK_TIMEOUT_MS = 25_000;
+
+const TIMED_OUT = Symbol('timeout');
+
+/**
+ * Kiểm tra nội dung văn bản đã nhận diện (ảnh chụp, ảnh thư viện, PDF). Cần Backend. Trả `{ notice }` khi kiểm tra
+ * chạy xong (`notice` null = không có chữ để kiểm tra); mất mạng, ai-service chưa có model hoặc quá thời gian trả
+ * null (không thông báo gì, việc đọc vẫn tiếp tục, lần mở sau kiểm tra lại).
+ */
+async function checkContent(
+  source: ReaderSource,
+  pageCount: number,
+  token: string | null,
+): Promise<{ notice: ContentNotice | null } | null> {
+  if (!isBackendConfigured || !token) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const check = await Promise.race([
+      checkDocumentContent({
+        pageCount,
+        getPage: (n) => source.getPage(n),
+        classify: (texts) => classifyTexts(token, texts),
+      }),
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), CONTENT_CHECK_TIMEOUT_MS);
+      }),
+    ]);
+    if (check === TIMED_OUT) return null;
+    return { notice: check ? { text: contentNotice(check), unsafe: check.categories.length > 0 } : null };
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Kết quả kiểm tra nội dung cho lần mở này: đã có kết quả lưu thì dùng lại; tài liệu cũ mở từ Thư viện (`skipCheck`)
+ * mà chưa có kết quả thì bỏ qua, không thông báo gì; còn lại thì kiểm tra rồi lưu (chỉ khi kiểm tra chạy xong).
+ */
+async function contentNoticeFor(
+  documentId: string,
+  source: ReaderSource,
+  pageCount: number,
+  token: string | null,
+  skipCheck: boolean,
+  onChecking: () => void,
+): Promise<ContentNotice | null> {
+  const saved = await getContentCheck(documentId).catch(() => undefined);
+  if (saved) return saved.notice;
+  if (skipCheck || !isBackendConfigured || !token) return null;
+  onChecking();
+  const result = await checkContent(source, pageCount, token);
+  if (!result) return null;
+  void saveContentCheck(documentId, result.notice).catch(() => undefined);
+  return result.notice;
+}
+
 export type ReaderOptions = {
   /** Lệnh "về trang chủ" (giọng nói hoặc gõ). */
   onGoHome?: () => void;
+  /** Mở lại tài liệu cũ từ Thư viện: không kiểm tra nội dung nữa, vào thẳng câu hỏi bắt đầu đọc. */
+  fromLibrary?: boolean;
 };
 
 /**
@@ -59,6 +124,11 @@ export function useReader(documentId: string, options: ReaderOptions = {}) {
   const [awaitingStart, setAwaitingStart] = useState(false);
   const awaitingRef = useRef(false);
   const beginRef = useRef<(() => void) | null>(null);
+  /** Đang kiểm tra nội dung văn bản (sau khi xử lý xong, trước khi hỏi bắt đầu đọc). */
+  const [checkingContent, setCheckingContent] = useState(false);
+  const [notice, setNotice] = useState<ContentNotice | null>(null);
+  /** Trang sẽ đọc khi bắt đầu (vị trí đã lưu), để màn chờ hiện đúng ảnh trang. */
+  const [startPage, setStartPage] = useState(1);
   /** Đã báo "Đang phân tích tài liệu" trong lần mở này (chỉ báo một lần). */
   const sawProcessingRef = useRef(false);
   const source = useMemo(() => readerSourceFor(documentId, () => tokenRef.current!), [documentId]);
@@ -215,7 +285,20 @@ export function useReader(documentId: string, options: ReaderOptions = {}) {
         // Đọc tiếp từ vị trí đã lưu, báo "Đang đọc trang N."
         void controller.start(position, { announcePage: true });
       };
+      // Văn bản đã nhận diện xong: kiểm tra nội dung rồi báo "an toàn" hoặc loại nội dung trước khi hỏi bắt đầu đọc.
+      // Tài liệu cũ mở từ Thư viện không kiểm tra lại, kể cả lần mở đầu tiên. Riêng tài liệu còn đang xử lý lúc mở
+      // (vừa tải lên rồi thoát ra) là tài liệu mới nên vẫn kiểm tra.
+      const skipCheck = Boolean(optionsRef.current.fromLibrary) && !sawProcessingRef.current;
+      const found = await contentNoticeFor(documentId, source, pageCount, tokenRef.current, skipCheck, () => {
+        if (cancelled) return;
+        setCheckingContent(true);
+        announce(MSG.checkingContent);
+      });
+      if (cancelled) return;
+      setCheckingContent(false);
       awaitingRef.current = true;
+      setStartPage(position.pageNumber);
+      setNotice(found);
       setAwaitingStart(true);
     })();
 
@@ -306,6 +389,10 @@ export function useReader(documentId: string, options: ReaderOptions = {}) {
     handleSpoken,
     awaitingStart,
     begin,
-    startQuestion: startQuestionFor(detail?.sourceType),
+    checkingContent,
+    contentNotice: notice,
+    startPage,
+    // Thông báo nằm trong câu hỏi vì micro đọc câu dẫn sẽ ngắt mọi giọng đang đọc.
+    startQuestion: [notice?.text, startQuestionFor(detail?.sourceType)].filter(Boolean).join(' '),
   };
 }

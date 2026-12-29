@@ -37,6 +37,8 @@ py -3.11 -m venv .venv311
 python -m pip install -r requirements.txt
 # Tuỳ chọn, nặng: OCR/layout/công thức bằng PaddleOCR (cần Python 3.11, tải model lần đầu)
 # python -m pip install -r requirements-ocr.txt
+# Kiểm tra nội dung văn bản (TextCNN trong model_safe_content/, cần torch):
+python -m pip install -r requirements-moderation.txt
 $env:STORAGE_ROOT = '..\data'            # phải trùng STORAGE_ROOT của backend
 $env:AI_SERVICE_TOKEN = 'cùng giá trị với backend'
 $env:OPENAI_API_KEY = '...'              # tuỳ chọn: mô tả hình, đọc công thức, tóm tắt trang (hoặc ghi vào ai-service/.env)
@@ -44,7 +46,7 @@ python -m uvicorn app.main:app --reload --port 8000
 python -m pytest
 ```
 
-Kiểm tra `http://localhost:8000/health` → `{"status":"UP","service":"ai-service"}`. Không cài `requirements-ocr.txt` thì PDF có text layer vẫn đọc được đầy đủ, còn trang scan được đánh dấu lỗi kèm lý do. Không có `OPENAI_API_KEY` thì công thức dùng Math Parser nội bộ, hình dùng mô tả tạm và tóm tắt lấy các câu đầu. `LLM_MODEL` (mặc định `gpt-4.1-mini`, cần model có vision) đổi được model OpenAI. File `ai-service/.env` được nạp tự động và đã bị gitignore. Endpoint nội bộ: `POST /v1/pdf/analyze`, `/v1/pages/process`, `/v1/pages/summarize` (PDF) và `/v1/vision/describe` (mô tả ảnh cắt hình/biểu đồ/công thức/bảng từ camera-mode).
+Kiểm tra `http://localhost:8000/health` → `{"status":"UP","service":"ai-service"}`. Không cài `requirements-ocr.txt` thì PDF có text layer vẫn đọc được đầy đủ, còn trang scan được đánh dấu lỗi kèm lý do. Không có `OPENAI_API_KEY` thì công thức dùng Math Parser nội bộ, hình dùng mô tả tạm và tóm tắt lấy các câu đầu. `LLM_MODEL` (mặc định `gpt-4.1-mini`, cần model có vision) đổi được model OpenAI. File `ai-service/.env` được nạp tự động và đã bị gitignore. Endpoint nội bộ: `POST /v1/pdf/analyze`, `/v1/pages/process`, `/v1/pages/summarize` (PDF) và `/v1/vision/describe` (mô tả ảnh cắt hình/biểu đồ/công thức/bảng từ camera-mode). `POST /v1/moderation/classify` phân loại nội dung văn bản sau OCR/đọc PDF (CLEAN, PROFANITY_VENTING, HATE_SPEECH, SELF_HARM_CRISIS); chưa cài torch hoặc thiếu model thì trả 503 và app bỏ qua bước kiểm tra. Chỉnh bằng biến môi trường `MODERATION_MODEL_DIR`, `MODERATION_MIN_CONFIDENCE` (mặc định 0.8, dưới ngưỡng thì không cảnh báo), `MODERATION_MIN_TOKENS` (mặc định 3, đoạn ngắn hơn coi là an toàn).
 
 ### Android
 

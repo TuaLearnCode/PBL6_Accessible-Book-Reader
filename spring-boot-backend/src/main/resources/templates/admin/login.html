@@ -1,21 +1,36 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{admin/fragments :: pagehead('Đăng nhập')}"></head>
-<body>
+<body class="login-page">
 <main class="login-wrap">
-  <section class="card login-card">
-    <h1>Quản trị PBL6</h1>
+  <section class="login-card" aria-labelledby="login-title">
+    <div class="login-logo" aria-hidden="true">PBL6</div>
+    <h1 id="login-title">Quản trị ứng dụng hỗ trợ người khiếm thị đọc sách</h1>
     <p class="subtitle">Đăng nhập bằng tài khoản quản trị viên.</p>
     <div class="flash success" role="status" th:if="${loggedOut}">Bạn đã đăng xuất.</div>
     <div class="flash error" role="alert" th:if="${expired}">Phiên làm việc đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.</div>
     <div class="flash error" role="alert" th:if="${error}" th:text="${error}"></div>
-    <form th:action="@{/admin/login}" method="post" autocomplete="on">
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" required autofocus autocomplete="username" th:value="${email}">
-      <label for="password">Mật khẩu</label>
-      <input id="password" name="password" type="password" required autocomplete="current-password">
-      <button class="btn" type="submit">Đăng nhập</button>
+    <form id="login-form" th:action="@{/admin/login}" method="post" autocomplete="on" novalidate>
+      <div class="field">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" required autofocus autocomplete="username"
+               aria-describedby="email-error" th:value="${email}">
+        <p id="email-error" class="field-error" hidden>Vui lòng nhập email hợp lệ.</p>
+      </div>
+      <div class="field">
+        <label for="password">Mật khẩu</label>
+        <div class="password-box">
+          <input id="password" name="password" type="password" required autocomplete="current-password"
+                 aria-describedby="password-error caps-warning">
+          <button id="toggle-password" class="toggle-password" type="button" aria-pressed="false"
+                  aria-controls="password">Hiện</button>
+        </div>
+        <p id="password-error" class="field-error" hidden>Vui lòng nhập mật khẩu.</p>
+        <p id="caps-warning" class="caps-warning" hidden>Caps Lock đang bật.</p>
+      </div>
+      <button id="login-submit" class="btn login-submit" type="submit">Đăng nhập</button>
     </form>
+    <p class="login-foot">Chỉ dành cho quản trị viên hệ thống.</p>
   </section>
 </main>
 </body>

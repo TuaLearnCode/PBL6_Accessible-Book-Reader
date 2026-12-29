@@ -18,6 +18,7 @@ export const MSG = {
   undescribed: 'Chưa mô tả được một số hình vì không kết nối được máy chủ. Trang vẫn được đọc.',
   recognizeFailed: 'Không nhận dạng được trang này. Hãy chụp lại.',
   analyzing: 'Đang phân tích tài liệu.',
+  checkingContent: 'Đang kiểm tra nội dung.',
   processed: 'Đã hoàn thành xử lý.',
   processingFailed: 'Không xử lý được tài liệu.',
   paused: 'Đã tạm dừng.',
@@ -26,6 +27,16 @@ export const MSG = {
   recognizerMissing:
     'Máy chưa có dịch vụ nhận dạng giọng nói của Google nên chưa dùng được lệnh giọng nói. Bạn vẫn dùng được các nút trên màn hình.',
 } as const;
+
+/** Tiến độ nhận dạng tài liệu nhiều trang (một trang thì không cần số trang). */
+export function analyzingPageOf(index: number, total: number): string {
+  return total > 1 ? `Đang phân tích trang ${index} trên ${total}. Vui lòng chờ.` : MSG.analyzingPage;
+}
+
+/** Số trang bị bỏ qua vì không nhận ra nội dung. */
+export function skippedPages(count: number): string {
+  return `Có ${count} trang không nhận ra nội dung nên đã bỏ qua.`;
+}
 
 export function readingPage(pageNumber: number): string {
   return `Đang đọc trang ${pageNumber}.`;

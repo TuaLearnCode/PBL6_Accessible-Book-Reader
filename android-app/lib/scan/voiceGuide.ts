@@ -10,15 +10,39 @@ const DIRECTION_TEXT = {
 
 const SIDE_TEXT = { left: 'sang trái', right: 'sang phải', up: 'lên trên', down: 'xuống dưới' } as const;
 
+/** Phía điện thoại (cầm dọc, nhìn màn hình) ứng với phía trang đang ở xa hơn. */
+const PHONE_SIDE_TEXT = { up: 'Đầu trên', down: 'Đầu dưới', left: 'Cạnh trái', right: 'Cạnh phải' } as const;
+
+const ROTATION_TEXT = {
+  cw: 'Trang đang bị nghiêng. Hãy xoay nhẹ điện thoại sang phải, theo chiều kim đồng hồ',
+  ccw: 'Trang đang bị nghiêng. Hãy xoay nhẹ điện thoại sang trái, ngược chiều kim đồng hồ',
+} as const;
+
+const SIDE_NAME = { left: 'trang bên trái', right: 'trang bên phải' } as const;
+
+const SEARCH_FARTHER =
+  'Vẫn chưa thấy trang. Hãy nâng điện thoại ra xa, cách trang khoảng 30 phân, và để cả trang nằm trong khung';
+const SEARCH_MANUAL = `${SEARCH_FARTHER}. Nếu vẫn không được, hãy bấm nút Chụp ngay ở cuối màn hình`;
+
+function searchText(result: QualityResult, base: string): string {
+  if (result.hint === 'manual') return SEARCH_MANUAL;
+  if (result.hint === 'farther') return SEARCH_FARTHER;
+  return base;
+}
+
 /** Lời nhắc tiếng Việt cho một kết quả đánh giá. */
 export function messageFor(result: QualityResult): string {
   switch (result.state) {
     case 'READY':
-      return 'Giữ yên điện thoại, sắp chụp';
+      return result.side ? `Giữ yên điện thoại, sắp chụp ${SIDE_NAME[result.side]}` : 'Giữ yên điện thoại, sắp chụp';
+    case 'SPREAD':
+      return result.side === 'right'
+        ? 'Hãy đưa camera sang trang bên phải'
+        : 'Phát hiện sách mở hai trang, sẽ chụp từng trang. Hãy đưa camera lại gần trang bên trái';
     case 'NO_PAGE':
-      return 'Không phát hiện trang sách. Hãy hướng camera vào trang cần đọc';
+      return searchText(result, 'Không phát hiện trang sách. Hãy hướng camera vào trang cần đọc');
     case 'BLOCKED':
-      return 'Camera đang bị che hoặc không thấy gì. Hãy hướng camera vào trang sách';
+      return searchText(result, 'Camera đang bị che hoặc không thấy gì. Hãy hướng camera vào trang sách');
     case 'TOO_DARK':
       return 'Ánh sáng yếu. Hãy bấm nút Bật đèn ở cuối màn hình hoặc tới chỗ sáng hơn';
     case 'BLUR':
@@ -26,9 +50,12 @@ export function messageFor(result: QualityResult): string {
     case 'CUT_OFF':
       return `Trang bị cắt mất một phần. Hãy dịch điện thoại ${SIDE_TEXT[result.direction ?? 'left']}`;
     case 'TILT':
-      return 'Trang đang bị nghiêng. Hãy xoay điện thoại cho thẳng';
-    case 'PERSPECTIVE':
-      return 'Hãy giữ điện thoại song song với trang giấy';
+      return result.rotation ? ROTATION_TEXT[result.rotation] : 'Trang đang bị nghiêng. Hãy xoay điện thoại cho thẳng';
+    case 'PERSPECTIVE': {
+      if (!result.direction) return 'Hãy giữ điện thoại song song với trang giấy';
+      const side = PHONE_SIDE_TEXT[result.direction];
+      return `${side} điện thoại đang cao hơn. Hãy hạ nhẹ ${side.toLowerCase()} xuống cho song song với trang`;
+    }
     case 'TOO_FAR':
       return 'Hãy lại gần trang giấy hơn';
     case 'TOO_CLOSE':
@@ -38,8 +65,9 @@ export function messageFor(result: QualityResult): string {
   }
 }
 
-function keyFor(result: QualityResult): string {
-  return result.state === 'OFF_CENTER' || result.state === 'CUT_OFF' ? `${result.state}:${result.direction}` : result.state;
+/** Khoá chống lặp: cùng trạng thái nhưng đổi hướng / chiều xoay / gợi ý thì coi là lời nhắc mới. */
+export function keyFor(result: QualityResult): string {
+  return [result.state, result.direction, result.rotation, result.hint, result.side].filter(Boolean).join(':');
 }
 
 export type Speaker = { speak: (text: string) => void; isSpeaking: () => Promise<boolean> };

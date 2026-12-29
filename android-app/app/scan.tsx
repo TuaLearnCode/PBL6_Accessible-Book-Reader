@@ -11,26 +11,30 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Camera, useFrameOutput, usePhotoOutput, type CameraRef } from 'react-native-vision-camera';
+import { Camera, CommonResolutions, useFrameOutput, usePhotoOutput, type CameraRef } from 'react-native-vision-camera';
 import { scheduleOnRN } from 'react-native-worklets';
 import MetricsPanel, { type DisplayMetrics } from '../components/MetricsPanel';
+import MicPermissionCard from '../components/MicPermissionCard';
 import PageOverlay from '../components/PageOverlay';
 import WasmCameraView, { type WasmCameraHandle, type WasmFrame } from '../components/WasmCameraView';
 import { useAuth } from '../contexts/AuthContext';
 import { useCameraSession } from '../hooks/useCameraSession';
+import { useLatest } from '../hooks/useLatest';
+import { useVoiceCommand } from '../hooks/useVoiceCommand';
 import { DocScan, isDocScanAvailable } from '../modules/docscan';
-import { preparePageImage } from '../lib/camera/pipeline';
+import type { PreprocessResult } from '../modules/docscan';
+import { discardPreparedImage, preparePageImage } from '../lib/camera/pipeline';
 import { takePhoto } from '../lib/pickers';
-import { createAutoCapture } from '../lib/scan/autoCapture';
+import { checkCapturedPage } from '../lib/scan/captureCheck';
+import { pickNextOrAnalyze } from '../lib/scan/commands';
 import { downsampleRgba, pageBrightness } from '../lib/scan/frame';
-import { computeGeometry, evaluateQuality } from '../lib/scan/quality';
-import { createStabilizer } from '../lib/scan/stabilizer';
-import { createTracker, currentTracked, stepTracker, updateTracker, type Corners } from '../lib/scan/tracker';
+import { computeGeometry } from '../lib/scan/quality';
+import { createScanSession, type CaptureHint, type Detection } from '../lib/scan/session';
 import { speakNow, stopSpeaking, vietnameseSpeaker } from '../lib/scan/speech';
 import { THRESHOLDS } from '../lib/scan/thresholds';
-import type { FrameMetrics, QualityResult, Quad } from '../lib/scan/types';
+import type { QualityResult, Quad } from '../lib/scan/types';
 import { createVoiceGuide, messageFor } from '../lib/scan/voiceGuide';
 import { ENGINE_BUILT } from '../lib/scan/web/scannerPage.generated';
 
@@ -41,19 +45,6 @@ import { ENGINE_BUILT } from '../lib/scan/web/scannerPage.generated';
  */
 type DetectEngine = 'wasm' | 'native';
 
-/** Một lần detect, đã quy về dạng chung cho cả hai nguồn. */
-type Detection = {
-  corners: Corners | null;
-  /** docdetect_v3 báo ảnh quá phẳng/tối (reason = low_contrast). */
-  blocked: boolean;
-  sharpness: number;
-  /** Cỡ khung detect (đã xoay thẳng đứng). */
-  width: number;
-  height: number;
-  /** Đo độ sáng vùng trang theo khung đang theo dõi. */
-  brightness: (quad: Quad | null) => number;
-};
-
 const DD3_REASON_LOW_CONTRAST = 2;
 
 type Display = DisplayMetrics & { quad: Quad | null; aspect: number };
@@ -63,11 +54,39 @@ const READY_MESSAGE = 'Hệ thống đã sẵn sàng. Hãy hướng camera vào 
 const NO_PERMISSION_MESSAGE =
   'Ứng dụng chưa có quyền dùng camera. Hãy bấm nút Cấp quyền camera, hoặc nút Chụp bằng camera hệ thống.';
 const CAPTURED_MESSAGE = 'Đã chụp ảnh xong. Đang xử lý ảnh, vui lòng chờ.';
+const UNCLEAR_AUTO_MESSAGE = 'Ảnh chưa rõ trang, chụp lại nhé';
+const UNCLEAR_MANUAL_MESSAGE = 'Ảnh chưa rõ trang. Bấm nút Chụp lại, hoặc nút Vẫn dùng ảnh này';
+const RETAKE_MESSAGE = 'Chụp lại. Hãy hướng camera vào trang sách';
+const LEFT_DONE_MESSAGE = 'Đã chụp trang bên trái. Giờ hãy đưa camera sang trang bên phải';
+const TURN_PAGE_MESSAGE = 'Hãy lật trang rồi hướng camera vào trang mới';
+const ASK_NOT_HEARD = 'Chưa nghe rõ. Hãy nói tiếp hoặc phân tích, hoặc bấm nút ở cuối màn hình';
+const ASK_BUTTONS = 'Hãy bấm nút Lật trang tiếp, hoặc nút Bắt đầu phân tích ở cuối màn hình';
+/** Mã lỗi của SpeechRecognizer nghĩa là "không nghe thấy gì" (như màn đọc): hỏi lại một lần. */
+const NOT_HEARD = new Set(['no-speech', 'speech-timeout', 'nomatch']);
 
-/** 8 số [x0,y0,...,x3,y3] (Tracker) -> 4 góc TL, TR, BR, BL. */
-function toQuad(c: Corners): Quad {
-  return [{ x: c[0], y: c[1] }, { x: c[2], y: c[3] }, { x: c[4], y: c[5] }, { x: c[6], y: c[7] }];
+/** Lỗi nạp module DocScan (null = dùng được). Ghi phiên bản engine vào log khi nạp được. */
+function docScanError(): string | null {
+  if (!isDocScanAvailable) {
+    return 'Bản cài đặt này thiếu module xử lý ảnh trên máy (DocScan). Hãy cài bản build mới của ứng dụng.';
+  }
+  try {
+    console.log('[scan]', DocScan.version());
+    return null;
+  } catch (e) {
+    return `Không nạp được docdetect_v3: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
+
+function askQuestion(count: number): string {
+  return `Đã chụp ${count} trang. Lật trang tiếp, hay bắt đầu phân tích? Hãy nói tiếp hoặc phân tích`;
+}
+
+/**
+ * Cùng tỷ lệ 16:9 cho khung phân tích và ảnh chụp (đường VisionCamera): khung Tracker gửi kèm khi chụp chỉ dùng được
+ * khi hai bên cùng tỷ lệ (PhotoPreprocessor.ASPECT_TOLERANCE). Mặc định của VisionCamera là frame 16:9 / photo 4:3.
+ */
+const FRAME_RESOLUTION = CommonResolutions.HD_16_9;
+const PHOTO_RESOLUTION = CommonResolutions.UHD_16_9;
 
 /** Quy đổi điểm chuẩn hoá trên khung phân tích sang toạ độ view (preview "contain" có thể có viền). */
 function toViewPoint(p: { x: number; y: number }, aspect: number, view: { width: number; height: number }) {
@@ -102,22 +121,38 @@ async function writeJpegToCache(base64: string): Promise<string> {
 export default function ScanScreen() {
   const { session, loading } = useAuth();
   const { hasPermission, canRequestPermission, requestPermission, isActive } = useCameraSession();
-  const photoOutput = usePhotoOutput();
+  const photoOutput = usePhotoOutput({ targetResolution: PHOTO_RESOLUTION });
   const lastRun = useSharedValue(0);
   const [quality, setQuality] = useState<QualityResult>({ state: 'NO_PAGE' });
-  const [progress, setProgress] = useState(0);
+  /** Tiến độ tự chụp 0..1; thanh vẽ bằng reanimated để tăng đều giữa các nhịp cập nhật UI. */
+  const progress = useSharedValue(0);
+  const [progressVisible, setProgressVisible] = useState(false);
+  /** Ảnh chụp tay chưa rõ trang, đang chờ người dùng chọn "Chụp lại" / "Vẫn dùng ảnh này". */
+  const [review, setReview] = useState<PreprocessResult | null>(null);
+  const reviewRef = useLatest(review);
+  /** Đã chuyển các trang sang màn nhận dạng: khi gỡ màn hình không được xoá ảnh của chúng. */
+  const handedOff = useRef(false);
+  /** Trạng thái lúc chụp ảnh đang xem lại (để biết có phải chụp cả sách mở hai trang không). */
+  const reviewState = useRef<QualityResult['state']>('NO_PAGE');
+  /** Các trang đã chụp (chụp liên tục), theo thứ tự. */
+  const [pages, setPages] = useState<PreprocessResult[]>([]);
+  const pagesRef = useRef<PreprocessResult[]>([]);
+  /** Đang hỏi "Lật trang tiếp, hay bắt đầu phân tích?". */
+  const [asking, setAsking] = useState(false);
+  const askingRef = useRef(false);
+  const askRetries = useRef(0);
   const [display, setDisplay] = useState<Display>(EMPTY_DISPLAY);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [moduleError, setModuleError] = useState<string | null>(null);
+  /** Module xử lý ảnh trên máy (DocScan) thiếu hoặc không nạp được: kiểm tra một lần khi mở màn. */
+  const [moduleError] = useState<string | null>(docScanError);
   const [torch, setTorch] = useState(false);
   /** Camera đã chạy (onStarted): chỉ khi đó mới đặt đèn, đặt sớm CameraX báo "Camera is not active". */
   const [cameraRunning, setCameraRunning] = useState(false);
   /** Chưa build engine wasm thì dùng thẳng đường JNI. */
   const [engine, setEngine] = useState<DetectEngine>(ENGINE_BUILT ? 'wasm' : 'native');
-  const engineRef = useRef(engine);
-  engineRef.current = engine;
+  const engineRef = useLatest(engine);
   const cameraRef = useRef<CameraRef>(null);
   const wasmRef = useRef<WasmCameraHandle>(null);
   const viewSize = useRef({ width: 0, height: 0 });
@@ -126,15 +161,14 @@ export default function ScanScreen() {
   const lastState = useRef<QualityResult['state']>('NO_PAGE');
   const announcedReady = useRef(false);
 
-  const autoCapture = useRef(createAutoCapture()).current;
-  /** Tracker của doclayout/Scan: lọc khung qua các lần detect, báo "đứng yên" (điều kiện tự chụp). */
-  const tracker = useRef(createTracker());
-  const lastAnalysisAt = useRef(0);
+  /** Tracker + đánh giá chất lượng + làm mượt + tự chụp (lib/scan/session.ts, dùng chung với test e2e). */
+  const [scan] = useState(() => createScanSession());
   /** Khung Tracker + tỉ lệ khung phân tích lúc gần nhất, gửi kèm khi chụp. */
-  const captureHint = useRef<{ corners: Corners; aspect: number } | null>(null);
+  const captureHint = useRef<CaptureHint | null>(null);
   const voice = useMemo(() => createVoiceGuide(vietnameseSpeaker), []);
+  /** Đang chụp/xử lý hoặc đang xem lại ảnh: bỏ qua khung detect, chặn chụp chồng. */
   const capturing = useRef(false);
-  const stabilizer = useRef(createStabilizer()).current;
+  const progressStyle = useAnimatedStyle(() => ({ width: `${Math.round(progress.value * 100)}%` }));
   const lastUiUpdate = useRef(0);
   const fpsWindow = useRef({ start: 0, frames: 0, fps: 0 });
 
@@ -163,16 +197,138 @@ export default function ScanScreen() {
     } catch (e) {
       console.warn('[scan] Không lấy nét được:', e);
     }
+  }, [engineRef]);
+
+  /** Mở lại camera WebView (đang đứng hình sau khi chụp) và tìm trang từ đầu. */
+  const restartScanning = useCallback(() => {
+    scan.reset();
+    captureHint.current = null;
+    lastState.current = 'NO_PAGE';
+    if (engineRef.current === 'wasm') wasmRef.current?.resume();
+  }, [engineRef, scan]);
+
+  /** Sang màn nhận dạng với mọi trang đã chụp (màn đó tự nhận dạng rồi hỏi có bắt đầu đọc không). */
+  const openPages = useCallback((list: PreprocessResult[]) => {
+    if (list.length === 0) return;
+    handedOff.current = true;
+    router.replace({
+      pathname: '/source-preview',
+      params: {
+        pages: JSON.stringify(list.map((p) => ({ uri: p.uri, previewUri: p.enhancedUri ?? '' }))),
+        name: `trang-${Date.now()}.jpg`,
+        mimeType: 'image/jpeg',
+        size: '',
+        sourceType: 'camera',
+        prepared: '1',
+        autoProcess: '1',
+      },
+    });
   }, []);
 
-  const capture = useCallback(async () => {
+  const setAskingState = useCallback((value: boolean) => {
+    askingRef.current = value;
+    setAsking(value);
+  }, []);
+
+  /** Thêm trang vào danh sách đã chụp (chụp liên tục). */
+  const pushPage = useCallback((result: PreprocessResult) => {
+    const next = [...pagesRef.current, result];
+    pagesRef.current = next;
+    setPages(next);
+    return next.length;
+  }, []);
+
+  const voiceCommand = useVoiceCommand({
+    onTranscripts: (alternatives) => {
+      if (!askingRef.current) return;
+      const answer = pickNextOrAnalyze(alternatives);
+      if (answer === 'next') turnPageRef.current();
+      else if (answer === 'analyze') analyzeRef.current();
+      else retryAskRef.current();
+    },
+    onNoResult: (code) => {
+      if (!askingRef.current || (code !== null && !NOT_HEARD.has(code))) return false;
+      retryAskRef.current();
+      return true;
+    },
+  });
+  const voiceRef = useLatest(voiceCommand);
+
+  /** Hỏi lật trang tiếp hay phân tích: nghe bằng micro nếu được, luôn có nút. */
+  const askNext = useCallback((count: number) => {
+    askRetries.current = 0;
+    const v = voiceRef.current;
+    if (v.isAvailable()) void v.listen(askQuestion(count));
+    else speakNow(`${askQuestion(count).replace(/\. Hãy nói tiếp hoặc phân tích$/, '')}. ${ASK_BUTTONS}`);
+  }, [voiceRef]);
+
+  /** Không nghe rõ câu trả lời: hỏi lại một lần, sau đó chờ bấm nút. */
+  const retryAsk = useCallback(() => {
+    if (!askingRef.current) return;
+    if (askRetries.current < 1) {
+      askRetries.current += 1;
+      void voiceRef.current.listen(ASK_NOT_HEARD);
+    } else {
+      speakNow(ASK_BUTTONS);
+    }
+  }, [voiceRef]);
+
+  /** "Lật trang tiếp": mở lại camera, tìm trang mới (bỏ chế độ hai trang của trang vừa xong). */
+  const turnPage = useCallback(() => {
+    if (!askingRef.current) return;
+    voiceRef.current.cancel();
+    setAskingState(false);
+    setError(null);
+    capturing.current = false;
+    scan.finish();
+    scan.resetSpread();
+    restartScanning();
+    speakNow(TURN_PAGE_MESSAGE);
+  }, [restartScanning, scan, setAskingState, voiceRef]);
+
+  /** "Bắt đầu phân tích": nhận dạng mọi trang đã chụp. */
+  const analyzeAll = useCallback(() => {
+    voiceRef.current.cancel();
+    setAskingState(false);
+    openPages(pagesRef.current);
+  }, [openPages, setAskingState, voiceRef]);
+
+  const turnPageRef = useLatest(turnPage);
+  const analyzeRef = useLatest(analyzeAll);
+  const retryAskRef = useLatest(retryAsk);
+
+  /**
+   * Đã có một trang dùng được: thêm vào danh sách. Sách mở hai trang vừa chụp trang trái thì hướng dẫn sang trang
+   * phải luôn (trả false: mở khoá chụp); còn lại hỏi lật trang tiếp hay phân tích (trả true: giữ khoá trong lúc hỏi).
+   */
+  const addPage = useCallback((result: PreprocessResult, stateAtCapture: QualityResult['state']): boolean => {
+    const count = pushPage(result);
+    const side = scan.pageCaptured(stateAtCapture === 'SPREAD');
+    if (side === 'left') {
+      restartScanning();
+      speakNow(LEFT_DONE_MESSAGE);
+      return false;
+    }
+    setAskingState(true);
+    askNext(count);
+    return true;
+  }, [askNext, pushPage, restartScanning, scan, setAskingState]);
+
+  /** manual: người dùng bấm "Chụp ngay" (ảnh chưa rõ trang thì hỏi lại); false: tự chụp (chưa rõ thì chụp lại luôn). */
+  const capture = useCallback(async (manual: boolean) => {
     if (capturing.current) return;
     capturing.current = true;
-    autoCapture.lock();
+    scan.lock();
     setProcessing(true);
     setError(null);
+    setProgressVisible(false);
+    progress.set(0);
     speakNow('Đang chụp. Vui lòng giữ yên');
     const fromWasm = engineRef.current === 'wasm';
+    /** Trạng thái lúc bấm/tự chụp: SPREAD = chụp cả sách mở hai trang trong một ảnh (chỉ khi chụp tay). */
+    const stateAtCapture = lastState.current;
+    /** Giữ khoá chụp khi chuyển sang xem lại ảnh hoặc đang hỏi lật trang tiếp. */
+    let holdLock = false;
     try {
       // Khung Tracker ngay lúc bấm chụp: nếu detect lại trên ảnh chụp lệch nhiều thì tin khung này hơn.
       const hint = captureHint.current;
@@ -189,20 +345,31 @@ export default function ScanScreen() {
       speakNow(CAPTURED_MESSAGE);
       // Detect lại + nắn phẳng + dựng thẳng + bản "Rõ chữ" ngay trên máy (dây chuyền của doclayout/Scan).
       const result = await preparePageImage(photoUri, hint);
-      // Màn kế tiếp tự nhận dạng (autoProcess) rồi hỏi người dùng có bắt đầu đọc không.
-      router.replace({
-        pathname: '/source-preview',
-        params: {
-          uri: result.uri,
-          previewUri: result.enhancedUri ?? '',
-          name: `trang-${Date.now()}.jpg`,
-          mimeType: 'image/jpeg',
-          size: '',
-          sourceType: 'camera',
-          prepared: '1',
-          autoProcess: '1',
-        },
+      // Ảnh gốc (khung camera nguyên cỡ) không dùng nữa: bản đã nắn nằm ở result.uri.
+      discardPreparedImage({ uri: photoUri, enhancedUri: null });
+      console.log('[scan] Ảnh chụp:', {
+        engine: engineRef.current,
+        manual,
+        cropped: result.cropped,
+        confidence: result.confidence,
+        usedHint: result.usedHint,
+        hintSent: hint !== null,
       });
+      if (checkCapturedPage(result) === 'unclear') {
+        if (manual) {
+          holdLock = true;
+          reviewState.current = stateAtCapture;
+          setReview(result);
+          speakNow(UNCLEAR_MANUAL_MESSAGE);
+        } else {
+          discardPreparedImage(result);
+          setError('Ảnh chưa rõ trang. Đang chụp lại.');
+          speakNow(UNCLEAR_AUTO_MESSAGE);
+          restartScanning();
+        }
+        return;
+      }
+      holdLock = addPage(result, stateAtCapture);
     } catch (e) {
       const raw = e instanceof Error ? e.message : '';
       console.warn('[scan] Lỗi chụp ảnh:', raw);
@@ -213,10 +380,41 @@ export default function ScanScreen() {
       if (fromWasm) wasmRef.current?.resume();
     } finally {
       setProcessing(false);
-      capturing.current = false;
-      autoCapture.finish();
+      if (!holdLock) {
+        capturing.current = false;
+        scan.finish();
+      }
     }
-  }, [autoCapture, photoOutput]);
+  }, [addPage, engineRef, photoOutput, progress, restartScanning, scan]);
+
+  /** Xem lại ảnh chụp tay chưa rõ trang: bỏ ảnh và chụp lại. */
+  const retake = useCallback(() => {
+    if (!review) return;
+    discardPreparedImage(review);
+    setReview(null);
+    setError(null);
+    capturing.current = false;
+    scan.finish();
+    restartScanning();
+    speakNow(RETAKE_MESSAGE);
+  }, [restartScanning, review, scan]);
+
+  /** Xem lại ảnh chụp tay chưa rõ trang: vẫn dùng ảnh (vd. trang phẳng chiếm cả khung, không có mép giấy). */
+  const useReviewed = useCallback(() => {
+    if (!review) return;
+    setReview(null);
+    setError(null);
+    if (!addPage(review, reviewState.current)) {
+      capturing.current = false;
+      scan.finish();
+    }
+  }, [addPage, review, scan]);
+
+  /** Quay lại: bỏ các trang đã chụp mà chưa phân tích (xoá ảnh tạm). */
+  const goBack = useCallback(() => {
+    // Ảnh các trang đã chụp được xoá khi gỡ màn hình (effect dọn dẹp), như khi bấm nút Back của Android.
+    router.back();
+  }, []);
 
   /** Báo lỗi nhận diện lên màn hình (không nuốt lỗi); người dùng vẫn có nút chụp thủ công. */
   const reportAnalysisError = useCallback((message: string) => {
@@ -233,31 +431,14 @@ export default function ScanScreen() {
       if (capturing.current) return;
       try {
         const now = Date.now();
-        const { width, height } = detection;
-        const aspect = width / height;
-        updateTracker(tracker.current, detection.corners, now);
-        const dt = lastAnalysisAt.current ? Math.min(100, now - lastAnalysisAt.current) : 16;
-        lastAnalysisAt.current = now;
-        const tracked = stepTracker(tracker.current, now, dt);
-        const current = currentTracked(tracker.current, now);
-        captureHint.current = current ? { corners: current, aspect } : null;
-        const quad = current ? toQuad(current) : null;
-        // Độ sáng đo trong vùng trang đã theo dõi.
-        const raw: FrameMetrics = {
-          quad,
-          brightness: detection.brightness(quad),
-          sharpness: detection.sharpness,
-          blocked: detection.blocked,
-        };
-        const metrics = stabilizer.smoothMetrics(raw);
-        const result = stabilizer.settle(evaluateQuality(metrics, aspect));
+        const step = scan.step(detection, now);
+        const { result, metrics, aspect } = step;
+        captureHint.current = step.captureHint;
         lastFrame.current = { quad: metrics.quad, aspect };
         // Vừa chuyển sang ảnh mờ: tự lấy nét vào giữa trang một lần (người dùng vẫn có thể chạm màn hình).
         if (result.state === 'BLUR' && lastState.current !== 'BLUR') void focusCamera(undefined, false);
         lastState.current = result.state;
         void voice.update(result);
-        // Tự chụp khi đạt mọi điều kiện VÀ Tracker báo đứng yên (như nút chụp chuyển xanh ở doclayout/Scan).
-        const shouldCapture = autoCapture.feed(result.state === 'READY' && tracked.steady ? 'READY' : 'NO_PAGE');
 
         // Đếm FPS xử lý theo cửa sổ 1 giây.
         const window = fpsWindow.current;
@@ -273,10 +454,16 @@ export default function ScanScreen() {
         if (now - lastUiUpdate.current >= THRESHOLDS.uiIntervalMs) {
           lastUiUpdate.current = now;
           setQuality(result);
-          setProgress(autoCapture.progress());
+          // Thanh tiến độ trượt tuyến tính tới giá trị mới trong một nhịp UI nên tăng đều; về 0 thì tắt ngay.
+          if (step.progress > 0) {
+            progress.set(withTiming(step.progress, { duration: THRESHOLDS.uiIntervalMs, easing: Easing.linear }));
+          } else {
+            progress.set(0);
+          }
+          setProgressVisible(step.progress > 0);
           setDisplay({
             // Khung vẽ trượt mượt (glide) của Tracker; mờ dần khi mất dấu.
-            quad: tracked.quad && tracked.opacity > 0.05 ? toQuad(tracked.quad) : null,
+            quad: step.displayQuad,
             geometry: metrics.quad ? computeGeometry(metrics.quad, aspect) : null,
             brightness: metrics.brightness,
             sharpness: metrics.sharpness,
@@ -284,14 +471,14 @@ export default function ScanScreen() {
             aspect,
           });
         }
-        if (shouldCapture) void capture();
+        if (step.shouldCapture) void capture(false);
       } catch (e) {
         reportAnalysisError(e instanceof Error ? e.message : String(e));
         return;
       }
       setAnalysisError((prev) => (prev === null ? prev : null));
     },
-    [autoCapture, capture, focusCamera, reportAnalysisError, stabilizer, voice],
+    [capture, focusCamera, progress, reportAnalysisError, scan, voice],
   );
 
   /** Đường dự phòng: khung YUV của VisionCamera (đã thu nhỏ thành RGBA) -> docdetect_v3 qua JNI. */
@@ -343,11 +530,9 @@ export default function ScanScreen() {
     engineRef.current = 'native';
     setEngine('native');
     setCameraRunning(false);
-    stabilizer.reset();
-    tracker.current = createTracker();
-    lastAnalysisAt.current = 0;
+    scan.reset();
     captureHint.current = null;
-  }, [stabilizer]);
+  }, [engineRef, scan]);
 
   const onWasmEngine = useCallback(
     (ok: boolean, info?: string) => {
@@ -363,6 +548,7 @@ export default function ScanScreen() {
   );
 
   const frameOutput = useFrameOutput({
+    targetResolution: FRAME_RESOLUTION,
     pixelFormat: 'yuv',
     onFrame: useCallback(
       (frame) => {
@@ -401,34 +587,43 @@ export default function ScanScreen() {
   });
 
   useEffect(() => {
-    if (!isDocScanAvailable) {
-      setModuleError('Bản cài đặt này thiếu module xử lý ảnh trên máy (DocScan). Hãy cài bản build mới của ứng dụng.');
-      return;
-    }
-    try {
-      console.log('[scan]', DocScan.version());
-    } catch (e) {
-      setModuleError(`Không nạp được docdetect_v3: ${e instanceof Error ? e.message : String(e)}`);
-      return;
-    }
+    if (moduleError) return;
     // Nạp sẵn model OCR trong lúc người dùng căn trang, để bước nhận dạng sau khi chụp nhanh hơn.
     DocScan.warmUp().catch((e) => console.warn('[scan] Không nạp sẵn được model OCR:', e));
-  }, []);
+  }, [moduleError]);
 
   useEffect(() => {
     if (!isActive) {
-      setCameraRunning(false);
       stopSpeaking();
+      // Rời màn / xuống nền: tắt micro (useVoiceCommand không tự tắt), quay lại thì hỏi lại.
+      voiceRef.current.cancel();
       voice.reset();
-      stabilizer.reset();
-      tracker.current = createTracker();
-      lastAnalysisAt.current = 0;
+      scan.reset();
       captureHint.current = null;
       announcedReady.current = false;
       lastState.current = 'NO_PAGE';
+    } else if (askingRef.current) {
+      askNext(pagesRef.current.length);
     }
     return () => stopSpeaking();
-  }, [isActive, stabilizer, voice]);
+  }, [askNext, isActive, scan, voice, voiceRef]);
+
+  // Rời màn / xuống nền: camera coi như đã tắt (đèn chỉ đặt lại sau khi camera chạy lại - onStarted).
+  useEffect(() => {
+    if (!isActive) return;
+    return () => setCameraRunning(false);
+  }, [isActive]);
+
+  // Gỡ màn hình (kể cả nút Back của Android): tắt micro; trang đã chụp mà chưa đưa sang nhận dạng thì xoá ảnh tạm.
+  useEffect(
+    () => () => {
+      voiceRef.current.cancel();
+      if (handedOff.current) return;
+      for (const p of pagesRef.current) discardPreparedImage(p);
+      if (reviewRef.current) discardPreparedImage(reviewRef.current);
+    },
+    [reviewRef, voiceRef],
+  );
 
   // Chưa có quyền camera: đọc hướng dẫn cho người dùng không nhìn màn hình.
   useEffect(() => {
@@ -440,6 +635,8 @@ export default function ScanScreen() {
     setCameraRunning(true);
     if (announcedReady.current) return;
     announcedReady.current = true;
+    // Đang hỏi lật trang / xem lại ảnh: không đọc "đã sẵn sàng" chen vào câu hỏi.
+    if (capturing.current) return;
     speakNow(READY_MESSAGE);
   }, []);
 
@@ -522,7 +719,15 @@ export default function ScanScreen() {
     );
   }
 
-  const statusText = processing ? 'Đang xử lý ảnh' : messageFor(quality);
+  const pageCount = pages.length;
+  const statusText = processing
+    ? 'Đang xử lý ảnh'
+    : review
+      ? 'Ảnh chưa rõ trang. Chụp lại, hoặc vẫn dùng ảnh này?'
+      : asking
+        ? `Đã chụp ${pageCount} trang. Lật trang tiếp, hay bắt đầu phân tích?`
+        : messageFor(quality);
+  const analyzeLabel = `Bắt đầu phân tích ${pageCount} trang`;
 
   return (
     <View style={styles.screen}>
@@ -571,8 +776,10 @@ export default function ScanScreen() {
       <SafeAreaView style={styles.overlay} pointerEvents="box-none">
         <View accessible accessibilityLiveRegion="polite" accessibilityLabel={statusText} style={styles.banner}>
           <Text style={styles.bannerText}>{statusText}</Text>
-          {progress > 0 && !processing && (
-            <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]} /></View>
+          {pageCount > 0 && !asking && <Text style={styles.pageCount}>Đã chụp {pageCount} trang</Text>}
+          {asking && voiceCommand.listening && <Text style={styles.pageCount}>Đang nghe…</Text>}
+          {progressVisible && !processing && !review && !asking && (
+            <View style={styles.track}><Animated.View style={[styles.fill, progressStyle]} /></View>
           )}
           <MetricsPanel
             geometry={display.geometry}
@@ -586,10 +793,38 @@ export default function ScanScreen() {
         )}
         {analysisError && (
           <Text accessibilityLiveRegion="assertive" style={styles.error}>
-            Lỗi nhận diện trang: {analysisError}. Bạn vẫn có thể bấm "Chụp ngay".
+            Lỗi nhận diện trang: {analysisError}. Bạn vẫn có thể bấm “Chụp ngay”.
           </Text>
         )}
         {error && <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
+        {asking && voiceCommand.micNeeded && (
+          <MicPermissionCard
+            micNeeded={voiceCommand.micNeeded}
+            onRequest={() => void voiceCommand.requestMic()}
+            onDismiss={voiceCommand.dismissMic}
+          />
+        )}
+        {asking ? (
+          <View style={styles.controls}>
+            <ActionButton label="Lật trang tiếp" hint="Chụp thêm trang sau" onPress={turnPage} />
+            <ActionButton
+              label={analyzeLabel}
+              hint="Dừng chụp, nhận dạng các trang đã chụp rồi đọc"
+              secondary
+              onPress={analyzeAll}
+            />
+          </View>
+        ) : review ? (
+          <View style={styles.controls}>
+            <ActionButton label="Chụp lại" hint="Bỏ ảnh này và chụp lại trang" onPress={retake} />
+            <ActionButton
+              label="Vẫn dùng ảnh này"
+              hint="Dùng nguyên ảnh vừa chụp để nhận dạng"
+              secondary
+              onPress={useReviewed}
+            />
+          </View>
+        ) : (
         <View style={styles.controls}>
           <ActionButton
             label={torch ? 'Tắt đèn' : 'Bật đèn'}
@@ -597,14 +832,29 @@ export default function ScanScreen() {
             secondary
             onPress={toggleTorch}
           />
-          <ActionButton label="Quay lại" secondary onPress={() => router.back()} />
+          {pageCount > 0 && (
+            <ActionButton
+              label={analyzeLabel}
+              hint="Dừng chụp, nhận dạng các trang đã chụp rồi đọc"
+              secondary
+              disabled={processing}
+              onPress={analyzeAll}
+            />
+          )}
+          <ActionButton
+            label={pageCount > 0 ? `Huỷ ${pageCount} trang đã chụp và quay lại` : 'Quay lại'}
+            secondary
+            disabled={processing}
+            onPress={goBack}
+          />
           <ActionButton
             label={processing ? 'Đang xử lý…' : 'Chụp ngay'}
             hint="Chụp thủ công nếu tự động chụp chưa hoạt động"
             disabled={processing}
-            onPress={() => void capture()}
+            onPress={() => void capture(true)}
           />
         </View>
+        )}
       </SafeAreaView>
     </View>
   );
@@ -645,6 +895,7 @@ const styles = StyleSheet.create({
   title: { color: '#ffffff', fontSize: 27, fontWeight: '700', marginBottom: 12, textAlign: 'center' },
   body: { color: '#e8f1fb', fontSize: 18, lineHeight: 26, marginBottom: 16, textAlign: 'center' },
   banner: { backgroundColor: 'rgba(11,22,32,0.85)', borderRadius: 12, padding: 16 },
+  pageCount: { color: '#cfe3f7', fontSize: 17, fontWeight: '600', marginTop: 6, textAlign: 'center' },
   bannerText: { color: '#ffffff', fontSize: 22, fontWeight: '700', lineHeight: 30, textAlign: 'center' },
   track: { backgroundColor: '#405565', borderRadius: 4, height: 8, marginTop: 12, overflow: 'hidden' },
   fill: { backgroundColor: '#5cd68a', height: 8 },

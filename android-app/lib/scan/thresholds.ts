@@ -17,6 +17,11 @@ export const THRESHOLDS = {
   maxCenterOffset: 0.12,
   /** Góc nghiêng tối đa của cạnh trên (độ). */
   maxTiltDeg: 10,
+  /**
+   * Tỷ lệ rộng/cao (theo pixel) của tứ giác từ mức này trở lên coi là sách mở hai trang: trang đơn thường dọc
+   * (~0,7), hai trang cạnh nhau nằm ngang (~1,4).
+   */
+  spreadMinAspect: 1.15,
   /** Độ méo phối cảnh tối đa (lệch tỷ lệ cạnh đối). */
   maxSkew: 0.18,
   /** Hệ số EMA làm mượt (0..1, càng lớn càng bám nhanh). */
@@ -43,4 +48,13 @@ export const THRESHOLDS = {
   analysisIntervalMs: 40,
   /** Khoảng cách tối thiểu giữa hai lần cập nhật UI (ms), ~8 lần/giây. */
   uiIntervalMs: 120,
+  /** Không thấy trang liên tục quá mức này (ms): gợi ý nâng điện thoại ra xa. */
+  noPageFartherMs: 6000,
+  /** Không thấy trang liên tục quá mức này (ms): nhắc thêm nút Chụp ngay. */
+  noPageManualMs: 20000,
+  /**
+   * Độ tin cậy tối thiểu (0..1) của khung tìm lại trên ảnh vừa chụp khi không dùng khung Tracker. docdetect_v3 cho
+   * độ tin cậy = 1 khi điểm ≥ 0,80; trang tổng hợp rõ mép (test e2e) đạt 1.
+   */
+  minCaptureConfidence: 0.5,
 } as const;

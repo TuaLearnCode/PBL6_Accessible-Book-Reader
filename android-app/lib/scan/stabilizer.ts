@@ -2,7 +2,7 @@ import { THRESHOLDS } from './thresholds';
 import type { FrameMetrics, QualityResult } from './types';
 
 function sameResult(a: QualityResult, b: QualityResult): boolean {
-  return a.state === b.state && a.direction === b.direction;
+  return a.state === b.state && a.direction === b.direction && a.rotation === b.rotation;
 }
 
 /**

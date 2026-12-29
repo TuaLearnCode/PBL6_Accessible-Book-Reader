@@ -4,10 +4,25 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { uploadPdf, type DocumentSource } from '../lib/api';
-import { processCameraImage } from '../lib/camera/pipeline';
+import { processCameraImages } from '../lib/camera/pipeline';
 import { formatSize } from '../lib/pickers';
 import { announce, announceNow } from '../lib/voice/announcer';
-import { MSG } from '../lib/voice/messages';
+import { analyzingPageOf, MSG, skippedPages } from '../lib/voice/messages';
+
+/** Một trang đã chụp từ màn quét (chụp liên tục nhiều trang). */
+type CapturedPage = { uri: string; previewUri?: string };
+
+/** Đọc tham số `pages` (JSON) của màn quét; sai định dạng thì bỏ qua. */
+function parsePages(raw: string | undefined): CapturedPage[] {
+  if (!raw) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return [];
+    return value.filter((p): p is CapturedPage => typeof p?.uri === 'string' && p.uri.length > 0);
+  } catch {
+    return [];
+  }
+}
 
 export default function SourcePreviewScreen() {
   const { session, loading } = useAuth();
@@ -17,33 +32,44 @@ export default function SourcePreviewScreen() {
     autoProcess?: string;
     /** Bản "Rõ chữ" để xem (OCR vẫn đọc `uri`). */
     previewUri?: string;
+    /** Nhiều trang chụp liên tục (JSON CapturedPage[]); có thì dùng thay cho `uri`. */
+    pages?: string;
   }>();
-  const [uploading, setUploading] = useState(false);
+  const captured = parsePages(params.pages);
+  const pageUris = captured.length > 0 ? captured.map((p) => p.uri) : params.uri ? [params.uri] : [];
+  const pagesKey = pageUris.join('|');
+  /** Ảnh vừa chụp (màn quét hoặc camera hệ thống): tự nhận dạng, người dùng không phải tìm nút. */
+  const autoProcess = params.autoProcess === '1' && params.sourceType === 'camera' && pagesKey.length > 0;
+  // Tự nhận dạng thì bận ngay từ đầu (không chớp nút "Nhận dạng và đọc" trước khi effect chạy).
+  const [uploading, setUploading] = useState(autoProcess);
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const autoStarted = useRef(false);
 
-  /** Camera-mode: nắn trang, bố cục, Tesseract, ghép đoạn và lưu đều chạy trên máy; chỉ ảnh cắt hình/bảng/công thức được gửi đi mô tả. */
-  const recognizeOnDevice = useCallback(async () => {
-    if (!params.uri) return;
-    setUploading(true);
-    setError(null);
+  /**
+   * Camera-mode: nắn trang, bố cục, Tesseract, ghép đoạn và lưu đều chạy trên máy; chỉ ảnh cắt hình/bảng/công thức
+   * được gửi đi mô tả. Nơi gọi đặt trạng thái bận trước (`startRecognition`, hoặc state ban đầu khi tự nhận dạng).
+   */
+  const runRecognition = useCallback(async () => {
+    const uris = pagesKey ? pagesKey.split('|') : [];
     try {
-      const { document, undescribed } = await processCameraImage(params.uri, {
+      const { document, undescribed, skipped } = await processCameraImages(uris, {
         alreadyPrepared: params.prepared === '1',
         accessToken,
-        onStage: (s) => {
+        onStage: (s, page, total) => {
           const text = {
             preparing: MSG.preparing,
-            analyzing: MSG.analyzingPage,
+            analyzing: analyzingPageOf(page, total),
             describing: MSG.describing,
             saving: MSG.saving,
           }[s];
           setStage(text);
-          // Xếp hàng sau câu đang đọc (vd. "Đã chụp ảnh xong") thay vì ngắt ngang.
-          if (s !== 'saving') announce(text);
+          // Xếp hàng sau câu đang đọc (vd. "Đã chụp ảnh xong") thay vì ngắt ngang. Nhiều trang: chỉ đọc tiến độ
+          // từng trang, không đọc lại "đang mô tả hình" cho mỗi trang.
+          if (s === 'analyzing' || (total === 1 && s !== 'saving')) announce(text);
         },
       });
+      if (skipped > 0) announce(skippedPages(skipped));
       if (undescribed > 0) announce(MSG.undescribed);
       // Màn đọc sẽ hỏi "Ảnh đã xử lý xong, bạn có muốn bắt đầu đọc không?".
       router.replace({ pathname: '/read/[documentId]', params: { documentId: document.id } });
@@ -54,22 +80,31 @@ export default function SourcePreviewScreen() {
       setUploading(false);
       setStage(null);
     }
-  }, [accessToken, params.prepared, params.uri]);
+  }, [accessToken, pagesKey, params.prepared]);
 
-  // Ảnh vừa chụp (màn quét hoặc camera hệ thống): tự nhận dạng, người dùng không phải tìm nút.
+  /** Nút "Nhận dạng và đọc" / "Nhận dạng lại". */
+  const startRecognition = useCallback(() => {
+    if (!pagesKey) return;
+    setUploading(true);
+    setError(null);
+    void runRecognition();
+  }, [pagesKey, runRecognition]);
+
   useEffect(() => {
-    if (loading || !session || autoStarted.current) return;
-    if (params.autoProcess !== '1' || params.sourceType !== 'camera' || !params.uri) return;
+    if (loading || !session || autoStarted.current || !autoProcess) return;
     autoStarted.current = true;
-    void recognizeOnDevice();
-  }, [loading, session, params.autoProcess, params.sourceType, params.uri, recognizeOnDevice]);
+    void runRecognition();
+  }, [autoProcess, loading, session, runRecognition]);
 
   if (loading) {
     return <SafeAreaView style={[styles.screen, styles.center]}><ActivityIndicator size="large" color="#175ba6" /></SafeAreaView>;
   }
   if (!session) return <Redirect href="/" />;
 
-  const { uri, name, mimeType } = params;
+  const uri = pageUris[0];
+  const { name, mimeType } = params;
+  const previewUri = captured.length > 0 ? captured[0].previewUri : params.previewUri;
+  const pageCount = pageUris.length;
   const sourceType = params.sourceType === 'pdf' || params.sourceType === 'camera'
     ? (params.sourceType as DocumentSource)
     : null;
@@ -104,7 +139,7 @@ export default function SourcePreviewScreen() {
             <Image
               accessibilityLabel="Ảnh xem trước tài liệu"
               resizeMode="contain"
-              source={{ uri: params.previewUri || uri }}
+              source={{ uri: previewUri || uri }}
               style={styles.image}
             />
           ) : (
@@ -115,14 +150,11 @@ export default function SourcePreviewScreen() {
           <Text style={styles.fileName}>{name}</Text>
           <Text style={styles.meta}>
             {isImage && params.prepared === '1'
-              ? 'Ảnh chụp · đã cắt theo trang'
+              ? `Ảnh chụp · ${pageCount > 1 ? `${pageCount} trang, xem trước trang 1 · ` : ''}đã cắt theo trang`
               : `${isImage ? 'Ảnh chụp' : 'Tệp PDF'} · ${formatSize(size != null && !Number.isNaN(size) ? size : null)}`}
           </Text>
         </View>
 
-        {isImage && (
-          <Text style={styles.note}>Ảnh được nhận dạng và lưu ngay trên điện thoại, không gửi lên máy chủ.</Text>
-        )}
         {stage && <Text accessibilityLiveRegion="polite" style={styles.stage}>{stage}</Text>}
         {error && <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
 
@@ -130,7 +162,7 @@ export default function SourcePreviewScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: uploading, busy: uploading }}
           disabled={uploading}
-          onPress={isImage ? recognizeOnDevice : upload}
+          onPress={isImage ? startRecognition : upload}
           style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, uploading && styles.disabled]}
         >
           {uploading ? (
@@ -165,7 +197,6 @@ const styles = StyleSheet.create({
   pdfText: { color: '#175ba6', fontSize: 30, fontWeight: '700' },
   fileName: { color: '#17232e', fontSize: 18, fontWeight: '600', marginTop: 16 },
   meta: { color: '#405565', fontSize: 16, marginTop: 4 },
-  note: { color: '#405565', fontSize: 16, lineHeight: 22, marginTop: 16 },
   stage: { color: '#17365d', fontSize: 18, fontWeight: '600', marginTop: 16 },
   error: { color: '#8b1a1a', backgroundColor: '#fdecec', borderRadius: 8, fontSize: 16, lineHeight: 22, marginTop: 16, padding: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: '#175ba6', borderRadius: 10, justifyContent: 'center', marginTop: 24, minHeight: 54 },

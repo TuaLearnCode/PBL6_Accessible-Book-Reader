@@ -56,6 +56,227 @@ Mỗi lần hoàn thành một chức năng hoặc nhóm thay đổi, thêm mộ
 
 ## [Unreleased]
 
+## 2026-12-29 — Màn đọc: không kiểm tra lại nội dung tài liệu cũ, ảnh trang đúng trang
+
+- **Tên chức năng:** Android app: kiểm tra nội dung trước khi đọc, ảnh trang trên màn đọc, màn xác nhận nguồn
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/moderation/checkedStore.ts`: lưu kết quả kiểm tra nội dung theo mã tài liệu (`content-checks.json` trong bộ nhớ riêng của app); chỉ lưu khi kiểm tra chạy xong.
+
+### CHANGED
+
+- `android-app/hooks/useReader.ts`: tài liệu đã kiểm tra xong ở lần mở trước thì dùng lại kết quả đã lưu, không qua bước kiểm tra lại; mất mạng / quá thời gian thì không lưu để lần sau thử lại; tài liệu đã xử lý xong mở từ Thư viện (`fromLibrary`) không kiểm tra nội dung kể cả lần mở đầu tiên; trả thêm `startPage` (trang sẽ đọc khi bắt đầu).
+- `android-app/lib/moderation/contentCheck.ts`: chuyển kiểu `ContentNotice` vào đây (dùng chung cho màn đọc và kho lưu).
+- `android-app/app/(tabs)/library.tsx`: mở tài liệu kèm `fromLibrary`; xoá tài liệu trên máy thì xoá luôn kết quả kiểm tra đã lưu.
+- `android-app/best_textcnn.pt`: xoá bản sao thừa (app không dùng; ai-service có bản riêng trong `ai-service/model_safe_content/`).
+- `android-app/app/source-preview.tsx`: bỏ câu "Ảnh được nhận dạng và lưu ngay trên điện thoại, không gửi lên máy chủ" (không còn đúng: ảnh cắt hình/bảng và chữ đã nhận dạng có gửi lên máy chủ).
+
+### FIX
+
+- `android-app/components/LocalPageView.tsx`: nhận `pageNumber` từ màn đọc; trước đây suy từ phần tử đang đọc nên hiện trang 1 ở màn chờ bắt đầu (đọc tiếp từ trang N) và ở trang không có nội dung.
+- `android-app/app/read/[documentId].tsx`: truyền `state.pageNumber` (hoặc `startPage`) cho ảnh trang; thêm nút Về trang chủ ở màn đang kiểm tra nội dung.
+
+## 2026-12-29 — Android app: sửa toàn bộ lỗi expo lint
+
+- **Tên chức năng:** Android app (chất lượng mã, React Compiler lint)
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/hooks/useLatest.ts`: hook ref giữ giá trị mới nhất (cập nhật trong useLayoutEffect), thay cho gán `ref.current` trong lúc render.
+
+### FIX
+
+- `android-app/app/scan.tsx`: dùng `useLatest` cho các ref, `useState` cho phiên quét, `progress.set()` cho shared value; lỗi module DocScan tính một lần khi mở màn; đặt `cameraRunning = false` trong cleanup thay vì trong thân effect; escape dấu ngoặc kép.
+- `android-app/app/read/[documentId].tsx`: dùng `useLatest`, kiểm tra nhận dạng giọng nói bằng state khởi tạo thay vì setState trong effect.
+- `android-app/app/source-preview.tsx`: tách bước tự nhận dạng (`runRecognition`) khỏi nút bấm (`startRecognition`); khi tự nhận dạng thì bận ngay từ state ban đầu.
+- `android-app/app/(tabs)/audio.tsx`: bỏ state `question` + effect, hỏi "có muốn nghe không" bằng cách gọi thẳng `listen`.
+- `android-app/app/book/[bookId].tsx`: tải dữ liệu chỉ đặt state khi có kết quả, nút Thử lại riêng; dùng `useLatest` cho hàm dừng khi rời màn.
+
+## 2026-12-29 — Trang Admin: căn giữa trang đăng nhập, hiệu ứng chuyển tab
+
+- **Tên chức năng:** Trang quản trị: sửa trang đăng nhập không nằm giữa màn hình; thêm hiệu ứng chuyển cảnh khi mở các tab menu (theo mẫu "Page side-by-side" và "Tabs sliding" của transitions.dev, dùng View Transitions giữa các trang).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `spring-boot-backend/src/main/resources/static/admin/assets/admin-transitions.js`: chọn hướng trượt (forward/backward) theo vị trí tab qua sự kiện `pageswap`/`pagereveal`.
+
+### CHANGED
+
+- `spring-boot-backend/src/main/resources/static/admin/assets/admin.css`: motion tokens (250ms, ease `cubic-bezier(0.22, 1, 0.36, 1)`, trượt 8px, blur 3px); `@view-transition` cho thanh menu đứng yên, nội dung trượt + mờ, vạch chỉ báo tab trượt; hiện dần thẻ/bảng; tôn trọng `prefers-reduced-motion`; bỏ CSS bố cục đăng nhập hai cột không dùng.
+- `spring-boot-backend/src/main/resources/templates/admin/fragments.html`: nạp `admin-transitions.js`, thêm `data-nav-index` và vạch chỉ báo cho tab đang mở.
+
+### FIX
+
+- `spring-boot-backend/src/main/resources/templates/admin/login.html`: trang đăng nhập dùng class `login-wrap` không có CSS nên lệch khỏi giữa màn hình; viết lại thẻ đăng nhập căn giữa, khớp với `admin.js` (hiện/ẩn mật khẩu, cảnh báo Caps Lock, báo ô trống); tiêu đề đổi thành "Quản trị ứng dụng hỗ trợ người khiếm thị đọc sách".
+
+## 2026-12-29 — Rà soát luồng chụp ảnh camera
+
+- **Tên chức năng:** Sửa các lỗi tìm được khi rà lại toàn bộ luồng chụp (màn quét → nhận dạng → lưu → đọc): hỏi lại bằng giọng nói khi nghe không rõ, tắt micro khi rời màn quét, dọn ảnh tạm.
+- **Người thực hiện:** TuaLearnCode
+
+### CHANGED
+
+- `android-app/lib/scan/__tests__/pipeline.e2e.test.ts`: thêm ca sách mở chỉ lộ một phần (bắt đúng một trang, không kẹt ở SPREAD)
+
+### FIX
+
+- `android-app/hooks/useVoiceCommand.ts`: nhận kết quả cuối thì kết thúc phiên nghe ngay, để câu hỏi lại ("Chưa nghe rõ…") ở màn quét và câu hỏi "bắt đầu đọc" ở màn đọc không bị bỏ qua
+- `android-app/app/scan.tsx`: tắt micro khi rời màn hoặc xuống nền (quay lại thì hỏi lại); nút Back của Android cũng xoá ảnh các trang chưa phân tích; xoá ảnh gốc sau khi nắn; không đọc "đã sẵn sàng" chen vào câu hỏi
+- `android-app/lib/camera/pipeline.ts`: xoá ảnh trung gian (xoay EXIF, thu nhỏ) sau khi nắn trang
+
+## 2026-12-29 — Màn chụp trang: sách mở hai trang và chụp liên tục nhiều trang
+
+- **Tên chức năng:** Camera-mode nhận ra sách mở hai trang và hướng dẫn chụp từng trang (trang trái rồi trang phải); chụp liên tục nhiều trang, sau mỗi lần chụp hỏi "Lật trang tiếp, hay bắt đầu phân tích?" (trả lời bằng giọng nói hoặc nút); các trang được nhận dạng và lưu thành một tài liệu nhiều trang trên máy (tài liệu một trang cũ vẫn mở được).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/commands.ts`: hiểu câu trả lời "tiếp" / "phân tích" sau mỗi lần chụp
+
+### CHANGED
+
+- `android-app/app/scan.tsx`: danh sách trang đã chụp, câu hỏi lật trang tiếp (micro + nút), hướng dẫn sách hai trang, nút phân tích / huỷ các trang đã chụp
+- `android-app/app/source-preview.tsx`: nhận nhiều trang (tham số `pages`), tiến độ theo từng trang, báo trang bị bỏ qua
+- `android-app/components/LocalPageView.tsx`: hiện ảnh và tỷ lệ của trang đang đọc
+- `android-app/lib/scan/quality.ts`: thêm `quadPixelAspect` và trạng thái SPREAD
+- `android-app/lib/scan/types.ts`: thêm trạng thái SPREAD và trường `side`
+- `android-app/lib/scan/session.ts`: chế độ hai trang (`pageCaptured`, `spreadTarget`, `resetSpread`)
+- `android-app/lib/scan/voiceGuide.ts`: lời nhắc sách hai trang và "sắp chụp trang bên trái/phải"
+- `android-app/lib/scan/thresholds.ts`: thêm `spreadMinAspect`
+- `android-app/lib/camera/localLibrary.ts`: tài liệu nhiều trang (`pageImages`, `analyses`, số trang của từng vùng, ảnh cắt theo trang)
+- `android-app/lib/camera/visionStore.ts`: khoá vùng theo trang (`visionKey`), mô tả theo từng trang
+- `android-app/lib/camera/pipeline.ts`: `processCameraImages` nhận dạng nhiều trang, mô tả lại vùng theo trang
+- `android-app/lib/voice/messages.ts`: câu tiến độ "Đang phân tích trang i trên N" và báo trang bị bỏ qua
+- `android-app/lib/scan/__tests__/scan.test.ts`: test SPREAD, chế độ hai trang, câu trả lời lật trang / phân tích
+- `android-app/lib/scan/__tests__/pipeline.e2e.test.ts`: test e2e sách mở hai trang với engine thật
+- `android-app/lib/scan/__tests__/helpers/syntheticPage.ts`: thêm `renderSpread`
+- `android-app/lib/camera/__tests__/visionStore.test.ts`: test mô tả nhiều trang
+
+## 2026-12-29 — Màn chụp trang: tiến độ đều, kiểm tra ảnh sau chụp, hướng dẫn rõ hơn, test e2e
+
+- **Tên chức năng:** Camera-mode (chụp trang): thanh tiến độ tự chụp tăng đều theo thời gian đứng yên; kiểm tra ảnh ngay sau khi chụp (tự chụp mà chưa rõ trang thì nói "Ảnh chưa rõ trang, chụp lại nhé" và chụp lại; bấm Chụp ngay thì hỏi "Chụp lại" / "Vẫn dùng ảnh này"); lời nhắc nói rõ chiều xoay và phía cần hạ khi chụp xiên; gợi ý thêm khi lâu không thấy trang; ảnh chụp và khung phân tích của đường VisionCamera cùng tỷ lệ 16:9; test toàn luồng với engine docdetect_v3 thật.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/lib/scan/session.ts`: lõi màn quét (Tracker, đánh giá chất lượng, làm mượt, gợi ý, tiến độ, tự chụp) dùng chung cho màn hình và test
+- `android-app/lib/scan/captureCheck.ts`: đánh giá ảnh vừa chụp có rõ trang không
+- `android-app/lib/scan/__tests__/pipeline.e2e.test.ts`: test toàn luồng với engine wasm thật (bỏ qua nếu chưa build engine)
+- `android-app/lib/scan/__tests__/helpers/syntheticPage.ts`: vẽ ảnh trang tổng hợp cho test e2e
+
+### CHANGED
+
+- `android-app/app/scan.tsx`: dùng `createScanSession`, thanh tiến độ reanimated, kiểm tra ảnh sau chụp, nút Chụp lại / Vẫn dùng ảnh này, photo/frame cùng 16:9
+- `android-app/lib/scan/quality.ts`: góc xoay có dấu từ cả 4 cạnh, phía chụp xiên, tràn hai mép đối nhau thành TOO_CLOSE
+- `android-app/lib/scan/types.ts`: thêm `rotation` và `hint` vào kết quả đánh giá
+- `android-app/lib/scan/voiceGuide.ts`: lời nhắc xoay, chụp xiên theo phía, gợi ý khi lâu không thấy trang
+- `android-app/lib/scan/tracker.ts`: thêm `steadyProgress`
+- `android-app/lib/scan/stabilizer.ts`: so cả chiều xoay khi giữ trạng thái
+- `android-app/lib/scan/thresholds.ts`: thêm `noPageFartherMs`, `noPageManualMs`, `minCaptureConfidence`
+- `android-app/lib/camera/pipeline.ts`: thêm `discardPreparedImage` xoá ảnh tạm khi chụp lại
+- `android-app/lib/scan/__tests__/scan.test.ts`: test hướng dẫn mới, tiến độ, session, kiểm tra ảnh
+
+### FIX
+
+- Trang chụp xiên kiểu cạnh trái/phải ngắn hơn không còn bị báo nhầm là "trang bị nghiêng".
+- Đường VisionCamera dùng được khung Tracker khi nắn trang (trước đây ảnh 4:3 lệch tỷ lệ với khung 16:9 nên bị bỏ).
+
+## 2026-12-29 — Tab Audio lấy sách từ Supabase, màn chương, lịch sử nghe, lệnh giọng nói
+
+- **Tên chức năng:** Nghe sách nói lấy từ bảng `books`/`chapters`; màn danh sách chương có lưu vị trí nghe và nghe tiếp; tự phát chương kế; báo lỗi khi không phát được; tua 15 giây, bài trước/sau, đổi tốc độ; tìm theo tên sách hoặc tác giả (không dấu, không cần đúng hết từ); tìm xong hỏi có muốn nghe, nói "phát"/"bắt đầu"/"tạm dừng"; rời màn thì dừng sách. Cần chạy hai file SQL trong `supabase/` trên Supabase SQL Editor.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/app/book/[bookId].tsx`: màn danh sách chương và điều khiển phát
+- `android-app/hooks/useBookPlayer.ts`: phát chương, lưu và khôi phục vị trí, tự sang chương, báo lỗi
+- `android-app/components/AudioButton.tsx`: nút dùng chung cho các màn Audio
+- `android-app/components/MicPermissionCard.tsx`: thẻ xin quyền micro
+- `android-app/lib/audio/library.ts`: đọc sách, chương, đọc/ghi lịch sử nghe từ Supabase
+- `android-app/lib/audio/progress.ts`: chọn chương và giây để nghe tiếp, định dạng thời gian
+- `android-app/lib/audio/commands.ts`: lệnh phát/tạm dừng và trả lời có/không, so khớp cả câu
+- `android-app/lib/audio/__tests__/commands.test.ts`: test lệnh giọng nói
+- `android-app/lib/audio/__tests__/progress.test.ts`: test vị trí nghe tiếp
+- `supabase/listening_progress.sql`: bảng lịch sử nghe kèm Row Level Security
+- `supabase/chapter_titles.sql`: đổi tên 65 chương sang tiếng Việt
+
+### CHANGED
+
+- `android-app/app/(tabs)/audio.tsx`: lấy sách từ Supabase, nút Nói lệnh, hỏi nghe sau khi tìm, bỏ trình phát
+- `android-app/lib/audio/catalog.ts`: thay danh sách viết cứng bằng kiểu Book, Chapter
+- `android-app/lib/audio/search.ts`: chỉ tìm theo tên sách và tác giả, khớp một phần, sai một ký tự, viết liền
+- `android-app/lib/audio/__tests__/search.test.ts`: test theo cách tìm mới
+- `android-app/hooks/useVoiceCommand.ts`: thêm `cancel()` để huỷ nghe khi rời màn
+
+### FIX
+
+- Tìm "Phật …" không còn bị cắt mất chữ "Phật" do trùng lệnh "phát" khi bỏ dấu.
+
+## 2026-12-22 — Tab Audio sách (tìm bằng giọng nói) và sửa thanh tab bị che
+
+- **Tên chức năng:** Tab "Audio" nghe sách nói có sẵn; tìm theo tên sách, tác giả, thể loại bằng giọng nói hoặc gõ chữ (không phân biệt dấu), kết quả được đọc thành tiếng: tìm thấy thì nói số sách và tên, không thấy thì báo không tìm thấy. Danh sách sách nằm ở `android-app/lib/audio/catalog.ts` (hiện trống, cần thêm link mp3). Cần build lại ứng dụng (thêm `expo-audio`).
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `android-app/app/(tabs)/audio.tsx`: màn Audio: tìm bằng giọng nói/chữ, danh sách sách, nút Nghe/Tạm dừng
+- `android-app/lib/audio/catalog.ts`: kiểu AudioBook và danh sách AUDIO_BOOKS
+- `android-app/lib/audio/search.ts`: chuẩn hoá bỏ dấu, bỏ từ lệnh ("tìm sách của tác giả…"), tìm và xếp hạng, câu thông báo kết quả
+- `android-app/lib/audio/__tests__/search.test.ts`: test tìm kiếm, nhiều cách nghe, câu thông báo
+
+### CHANGED
+
+- `android-app/app/(tabs)/_layout.tsx`: thêm tab Audio
+- `android-app/package.json`: thêm `expo-audio` và `expo-asset` (phụ thuộc bắt buộc của expo-audio)
+- `android-app/package-lock.json`: cập nhật theo `expo-audio`
+- `android-app/app.json`: thêm plugin `expo-audio`
+
+### FIX
+
+- `android-app/app/(tabs)/_layout.tsx`: thanh tab dưới bị thanh điều hướng của Android đè lên nên không thấy dù vẫn bấm được; cộng vùng đệm đáy (safe area) vào chiều cao và padding của thanh tab.
+
+## 2026-12-22 — Kiểm tra nội dung văn bản sau nhận diện bằng TextCNN
+
+- **Tên chức năng:** Sau khi nhận diện xong văn bản (ảnh chụp, ảnh thư viện, PDF), app gửi văn bản qua Backend tới ai-service, chạy model TextCNN (`ai-service/model_safe_content`) phân loại 4 lớp. Trước câu hỏi "bắt đầu đọc", app thông báo "Nội dung an toàn" hoặc cảnh báo theo loại nhận diện được (chửi thề, thù ghét, tự hại/khủng hoảng) bằng giọng nói và chữ. Mất mạng, thiếu model hoặc quá 25 giây thì bỏ qua, không chặn việc đọc. Tài liệu dài chỉ kiểm tra 30 trang đầu và nói rõ.
+- **Người thực hiện:** TuaLearnCode
+
+### ADD
+
+- `ai-service/app/pipeline/moderation/classifier.py`: nạp TextCNN (tiền xử lý giống notebook), cắt cửa sổ 128 từ, gắn cờ theo ngưỡng tin cậy
+- `ai-service/app/pipeline/moderation/__init__.py`: package
+- `ai-service/app/api/moderation.py`: endpoint `POST /v1/moderation/classify` (X-Service-Token, 503 khi thiếu torch/model)
+- `ai-service/requirements-moderation.txt`: torch cho tính năng kiểm tra nội dung
+- `ai-service/tests/test_moderation.py`: test tiền xử lý, cửa sổ, xác thực, 503, model thật, ngưỡng
+- `spring-boot-backend/src/main/java/com/pbl6/reading/controller/api/ModerationController.java`: `POST /api/v1/moderation/classify`
+- `spring-boot-backend/src/main/java/com/pbl6/reading/service/ModerationService.java`: chuyển văn bản sang ai-service, không lưu và không ghi log nội dung
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ModerationRequest.java`: tối đa 200 đoạn, mỗi đoạn 20000 ký tự
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ModerationResponse.java`: danh sách kết quả theo thứ tự đầu vào
+- `spring-boot-backend/src/main/java/com/pbl6/reading/dto/ModerationResult.java`: nhãn, độ tin cậy, cờ vi phạm
+- `spring-boot-backend/src/test/java/com/pbl6/reading/service/ModerationServiceTest.java`: test chuyển tiếp, lỗi, xác thực, JSON
+- `android-app/lib/moderation/contentCheck.ts`: gom đoạn chữ, chia lô, tổng hợp loại nội dung, câu thông báo
+- `android-app/lib/moderation/__tests__/contentCheck.test.ts`: test gom đoạn, tổng hợp, chia lô, giới hạn trang, lỗi
+
+### CHANGED
+
+- `ai-service/app/main.py`: đăng ký router moderation
+- `ai-service/app/core/config.py`: thêm `MODERATION_MODEL_DIR`, `MODERATION_MIN_CONFIDENCE`, `MODERATION_MIN_TOKENS`
+- `ai-service/app/schemas/structured.py`: thêm ModerationRequest/Result/Response
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/AiClient.java`: thêm `classifyTexts`
+- `spring-boot-backend/src/main/java/com/pbl6/reading/integration/ai/HttpAiClient.java`: gọi `/v1/moderation/classify`
+- `android-app/lib/api.ts`: thêm `classifyTexts` và kiểu `ModerationResult`
+- `android-app/hooks/useReader.ts`: kiểm tra nội dung trước câu hỏi bắt đầu đọc; thông báo nằm trong câu hỏi vì micro ngắt giọng đang đọc
+- `android-app/app/read/[documentId].tsx`: màn "Đang kiểm tra nội dung" và khung thông báo an toàn/cảnh báo
+- `android-app/lib/voice/messages.ts`: thêm câu "Đang kiểm tra nội dung."
+- `README.md`: hướng dẫn cài torch, endpoint và biến môi trường mới
+
+### FIX
+
+- Không có lỗi cần sửa. Lưu ý độ chính xác: Macro-F1 0,72 trên tập test của notebook; văn bản ngoài miền mạng xã hội (sách giáo khoa, toán) có thể bị gắn cờ nhầm.
+
 ## 2026-12-21 — Sửa lỗi build do expo-doctor báo lệch phiên bản gói
 
 - **Tên chức năng:** Ứng dụng Android: đưa các gói về đúng phiên bản Expo SDK 58 yêu cầu.

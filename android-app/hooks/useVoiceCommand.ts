@@ -35,6 +35,8 @@ export function useVoiceCommand(options: Options) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const listeningRef = useRef(false);
+  /** Tăng mỗi lần nghe mới hoặc huỷ: lần nghe cũ đang chờ đọc xong câu dẫn thì bỏ, không mở micro nữa. */
+  const generationRef = useRef(0);
   /**
    * Chưa có quyền micro (giống màn "Cần quyền camera" của màn quét): 'ask' = còn hỏi được (nút Cấp quyền micro hiện
    * hộp thoại Android), 'blocked' = bị chặn (nút Mở cài đặt). null = không cần hiện màn xin quyền.
@@ -87,6 +89,8 @@ export function useVoiceCommand(options: Options) {
     optionsRef.current.beforeListen?.();
     Speech.stop();
     if (listeningRef.current) return;
+    const generation = ++generationRef.current;
+    const cancelled = () => generationRef.current !== generation;
     const recognizer = getRecognizer();
     if (!recognizer) {
       announce(MSG.recognizerMissing);
@@ -97,6 +101,7 @@ export function useVoiceCommand(options: Options) {
     if ((await recognizer.permissionStatus()) !== 'granted') {
       pendingPromptRef.current = prompt;
       const result = await askAndroid(recognizer);
+      if (cancelled()) return;
       if (result !== 'granted') {
         setMicNeeded(result);
         announce(result === 'blocked' ? MSG.micBlocked : MSG.micDenied);
@@ -111,11 +116,15 @@ export function useVoiceCommand(options: Options) {
     setHeard(null);
     // Đọc câu dẫn xong mới mở micro để không thu lại giọng của chính app.
     await speakAndWait(prompt, Math.max(4000, prompt.length * 120));
+    if (cancelled()) return;
     setActive(true);
     let gotResult = false;
     recognizer.start({
       onResult: (alternatives) => {
         gotResult = true;
+        // Kết quả cuối (continuous: false) đến trước sự kiện 'end': coi phiên nghe đã xong ngay, để onTranscripts hỏi
+        // lại được bằng listen() (đang "listening" thì listen() bỏ qua). Phiên mới chỉ mở micro sau khi đọc xong câu dẫn.
+        setActive(false);
         setHeard(alternatives[0] ?? null);
         optionsRef.current.onTranscripts(alternatives);
       },
@@ -142,6 +151,14 @@ export function useVoiceCommand(options: Options) {
     }
     await listen();
   }, [getRecognizer, listen, setActive]);
+
+  /** Huỷ hẳn việc nghe (kể cả đang đọc câu dẫn), dùng khi rời màn hình. */
+  const cancel = useCallback(() => {
+    generationRef.current += 1;
+    recognizerRef.current?.stop();
+    setActive(false);
+    setMicNeeded(null);
+  }, [setActive]);
 
   /**
    * Nút chính của màn xin quyền: luôn thử hộp thoại "Cho phép" của Android trước; chỉ khi Android không hiện hộp thoại
@@ -190,5 +207,5 @@ export function useVoiceCommand(options: Options) {
 
   useEffect(() => () => recognizerRef.current?.stop(), []);
 
-  return { listening, heard, toggle, listen, isAvailable, micNeeded, requestMic, dismissMic };
+  return { listening, heard, toggle, listen, isAvailable, micNeeded, requestMic, dismissMic, cancel };
 }

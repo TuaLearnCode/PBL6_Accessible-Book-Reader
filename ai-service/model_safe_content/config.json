@@ -1,0 +1,47 @@
+{
+  "training": {
+    "seed": 42,
+    "text_column": "text",
+    "label_column": "label",
+    "max_vocab_size": 30000,
+    "min_freq": 1,
+    "max_length": 128,
+    "embedding_dim": 128,
+    "num_filters": 128,
+    "kernel_sizes": [
+      2,
+      3,
+      4,
+      5
+    ],
+    "dropout": 0.5,
+    "batch_size": 64,
+    "epochs": 25,
+    "learning_rate": 0.001,
+    "weight_decay": 0.0001,
+    "patience": 5,
+    "use_class_weights": true,
+    "num_workers": 0
+  },
+  "model": {
+    "vocab_size": 13484,
+    "embedding_dim": 128,
+    "num_filters": 128,
+    "kernel_sizes": [
+      2,
+      3,
+      4,
+      5
+    ],
+    "num_classes": 4,
+    "dropout": 0.5,
+    "pad_idx": 0
+  },
+  "label_names": {
+    "0": "CLEAN",
+    "1": "PROFANITY_VENTING",
+    "2": "HATE_SPEECH",
+    "3": "SELF_HARM_CRISIS"
+  },
+  "preprocessing": "Unicode NFC + lowercase + collapse whitespace + whitespace tokenization"
+}

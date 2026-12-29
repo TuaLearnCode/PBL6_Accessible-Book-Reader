@@ -5,18 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title th:text="${title} + ' · Quản trị PBL6'">Quản trị PBL6</title>
   <link rel="stylesheet" th:href="@{/admin/assets/admin.css}">
+  <!-- Không defer: phải đăng ký sự kiện pagereveal trước lần vẽ đầu tiên để chọn hướng chuyển cảnh. -->
+  <script th:src="@{/admin/assets/admin-transitions.js}"></script>
   <script th:src="@{/admin/assets/admin.js}" defer></script>
 </head>
 <body>
 
 <header class="topbar" th:fragment="topnav(active)">
   <a class="brand" th:href="@{/admin}">PBL6 · Quản trị</a>
-  <nav aria-label="Menu quản trị">
-    <a th:href="@{/admin}" th:attr="aria-current=${active == 'dashboard'} ? 'page' : null">Tổng quan</a>
-    <a th:href="@{/admin/users}" th:attr="aria-current=${active == 'users'} ? 'page' : null">Người dùng</a>
-    <a th:href="@{/admin/documents}" th:attr="aria-current=${active == 'documents'} ? 'page' : null">Tài liệu</a>
-    <a th:href="@{/admin/ai/jobs}" th:attr="aria-current=${active == 'jobs'} ? 'page' : null">Xử lý AI</a>
-    <a th:href="@{/admin/logs}" th:attr="aria-current=${active == 'logs'} ? 'page' : null">Nhật ký</a>
+  <nav aria-label="Menu quản trị" id="admin-nav">
+    <a th:href="@{/admin}" data-nav-index="0" th:attr="aria-current=${active == 'dashboard'} ? 'page' : null">Tổng quan<span class="nav-indicator" aria-hidden="true" th:if="${active == 'dashboard'}"></span></a>
+    <a th:href="@{/admin/users}" data-nav-index="1" th:attr="aria-current=${active == 'users'} ? 'page' : null">Người dùng<span class="nav-indicator" aria-hidden="true" th:if="${active == 'users'}"></span></a>
+    <a th:href="@{/admin/documents}" data-nav-index="2" th:attr="aria-current=${active == 'documents'} ? 'page' : null">Tài liệu<span class="nav-indicator" aria-hidden="true" th:if="${active == 'documents'}"></span></a>
+    <a th:href="@{/admin/ai/jobs}" data-nav-index="3" th:attr="aria-current=${active == 'jobs'} ? 'page' : null">Xử lý AI<span class="nav-indicator" aria-hidden="true" th:if="${active == 'jobs'}"></span></a>
+    <a th:href="@{/admin/logs}" data-nav-index="4" th:attr="aria-current=${active == 'logs'} ? 'page' : null">Nhật ký<span class="nav-indicator" aria-hidden="true" th:if="${active == 'logs'}"></span></a>
   </nav>
   <div class="who" th:if="${admin != null}">
     <span th:text="${admin.email}">admin@example.com</span>

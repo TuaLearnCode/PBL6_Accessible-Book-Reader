@@ -14,6 +14,14 @@
   --bad-bg: #fdecec;
   --bad: #8b1a1a;
   --muted-bg: #e8edf3;
+  /* Motion tokens (transitions.dev) */
+  --t-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-dur-fast: 150ms;
+  --t-dur: 250ms;
+  --t-dur-fade: 200ms;
+  --t-dur-slow: 320ms;
+  --t-distance: 8px;
+  --t-blur: 3px;
 }
 
 * { box-sizing: border-box; }
@@ -141,33 +149,30 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .status-line { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .mono { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
 
-/* ---------- Trang đăng nhập ---------- */
-.login-page { background: linear-gradient(135deg, #0f2a4a 0%, #175ba6 55%, #2f7fd1 100%); }
-.login-shell {
+/* ---------- Trang đăng nhập (căn giữa màn hình) ---------- */
+.login-page {
   min-height: 100vh;
+  background: linear-gradient(135deg, #0f2a4a 0%, #175ba6 55%, #2f7fd1 100%);
+}
+.login-wrap {
+  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 480px);
+  place-items: center;
+  padding: 24px 16px;
 }
-.login-brand { color: #fff; padding: 64px 56px; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
-.login-logo {
-  width: 72px; height: 72px; border-radius: 18px; background: rgba(255,255,255,.16);
-  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; letter-spacing: 1px;
-}
-.login-brand h2 { color: #fff; font-size: 30px; line-height: 1.25; margin: 8px 0 0; max-width: 520px; }
-.login-brand p { color: #dbe8f7; font-size: 17px; line-height: 1.55; margin: 0; max-width: 520px; }
-.login-brand ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.login-brand li { color: #eef5fd; padding-left: 28px; position: relative; }
-.login-brand li::before {
-  content: "✓"; position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%;
-  background: rgba(255,255,255,.2); font-size: 12px; display: flex; align-items: center; justify-content: center;
-}
-.login-panel { background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
 .login-card {
-  width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-  padding: 32px 28px; box-shadow: 0 18px 40px rgba(15, 42, 74, .18);
+  width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  padding: 32px 28px; box-shadow: 0 18px 40px rgba(15, 42, 74, .25);
+  animation: t-card-in var(--t-dur-slow) var(--t-ease) both;
 }
-.login-card h1 { margin-bottom: 14px; }
-.login-card .subtitle { margin: -6px 0 20px; }
+.login-logo {
+  width: 56px; height: 56px; border-radius: 14px; margin: 0 auto 14px;
+  background: var(--navy); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; letter-spacing: 1px;
+}
+.login-card h1 { margin-bottom: 14px; text-align: center; }
+.login-card .subtitle { margin: -6px 0 20px; text-align: center; }
 .login-card .field { margin-bottom: 16px; }
 .login-card label { display: block; margin: 0 0 6px; font-weight: 600; color: var(--navy); }
 .login-card input { width: 100%; min-height: 46px; padding: 10px 12px; font: inherit; font-size: 16px; }
@@ -184,14 +189,59 @@ dl.kv dd { margin: 0; word-break: break-word; }
 .caps-warning { color: var(--warn); background: var(--warn-bg); font-size: 14px; margin: 6px 0 0; padding: 4px 8px; border-radius: 6px; }
 .login-submit { width: 100%; min-height: 48px; margin-top: 6px; font-size: 17px; border-radius: 10px; }
 .login-submit[disabled] { opacity: .7; cursor: wait; }
-.login-foot { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 18px 0 0; }
+.login-foot { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 18px 0 0; text-align: center; }
 
-@media (max-width: 860px) {
-  .login-shell { grid-template-columns: 1fr; }
-  .login-brand { padding: 32px 24px 8px; }
-  .login-brand h2 { font-size: 22px; }
-  .login-brand p, .login-brand ul { display: none; }
-  .login-panel { background: transparent; padding: 16px 16px 40px; align-items: flex-start; }
+/* ---------- Hiệu ứng chuyển tab (theo mẫu transitions.dev: "Page side-by-side" + "Tabs sliding") ----------
+   Trang Admin là nhiều trang (server render) nên dùng View Transitions giữa các trang (@view-transition):
+   thanh menu đứng yên, vùng nội dung trượt + mờ dần theo hướng tab, vạch chỉ báo tab trượt sang tab mới.
+   Hướng (forward/backward) do admin-transitions.js gắn vào kiểu chuyển cảnh. */
+@view-transition { navigation: auto; }
+
+.topbar { view-transition-name: admin-topbar; }
+main.container { view-transition-name: admin-main; }
+.topbar nav a { position: relative; }
+.nav-indicator {
+  position: absolute; left: 10px; right: 10px; bottom: -4px; height: 3px; border-radius: 3px;
+  background: #8fd3ff; view-transition-name: admin-nav-indicator;
+}
+
+::view-transition-group(admin-nav-indicator) { animation-duration: var(--t-dur); animation-timing-function: var(--t-ease); }
+
+::view-transition-old(admin-main) {
+  animation: var(--t-dur-fade) var(--t-ease) both t-page-out-left;
+}
+::view-transition-new(admin-main) {
+  animation: var(--t-dur) var(--t-ease) both t-page-in-right;
+}
+html:active-view-transition-type(backward)::view-transition-old(admin-main) { animation-name: t-page-out-right; }
+html:active-view-transition-type(backward)::view-transition-new(admin-main) { animation-name: t-page-in-left; }
+
+@keyframes t-page-out-left  { to   { opacity: 0; transform: translateX(calc(-1 * var(--t-distance))); filter: blur(var(--t-blur)); } }
+@keyframes t-page-out-right { to   { opacity: 0; transform: translateX(var(--t-distance)); filter: blur(var(--t-blur)); } }
+@keyframes t-page-in-right  { from { opacity: 0; transform: translateX(var(--t-distance)); filter: blur(var(--t-blur)); } }
+@keyframes t-page-in-left   { from { opacity: 0; transform: translateX(calc(-1 * var(--t-distance))); filter: blur(var(--t-blur)); } }
+@keyframes t-card-in        { from { opacity: 0; transform: translateY(8px) scale(.98); filter: blur(var(--t-blur)); } }
+
+/* Trình duyệt chưa hỗ trợ View Transitions giữa các trang: nội dung vẫn hiện ra mượt khi mở trang. */
+@supports not (view-transition-name: none) {
+  main.container { animation: t-page-in-right var(--t-dur) var(--t-ease) both; }
+}
+
+/* Bảng, thẻ thống kê hiện dần lệch nhịp nhẹ khi trang mở. */
+main.container > .grid > .card,
+main.container > .table-wrap { animation: t-card-in var(--t-dur-slow) var(--t-ease) both; }
+main.container > .grid > .card:nth-child(2) { animation-delay: 30ms; }
+main.container > .grid > .card:nth-child(3) { animation-delay: 60ms; }
+main.container > .grid > .card:nth-child(n+4) { animation-delay: 90ms; }
+
+.topbar nav a, .btn, .toggle-password { transition: background-color var(--t-dur-fast) var(--t-ease), color var(--t-dur-fast) var(--t-ease), border-color var(--t-dur-fast) var(--t-ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 @media (max-width: 640px) {
