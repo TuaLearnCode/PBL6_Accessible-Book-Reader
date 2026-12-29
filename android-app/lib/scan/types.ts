@@ -17,9 +17,14 @@ export type ScanState =
   | 'PERSPECTIVE'
   | 'OFF_CENTER'
   | 'TOO_FAR'
-  | 'TOO_CLOSE';
+  | 'TOO_CLOSE'
+  /** Sách mở hai trang trong khung (tứ giác nằm ngang): hướng dẫn chụp từng trang. */
+  | 'SPREAD';
 
 export type Direction = 'left' | 'right' | 'up' | 'down';
+
+/** Trang cần chụp của sách mở hai trang. */
+export type PageSide = 'left' | 'right';
 
 /** Số đo thô lấy từ một khung hình. */
 export type FrameMetrics = {
@@ -32,10 +37,25 @@ export type FrameMetrics = {
   blocked?: boolean;
 };
 
+/** Chiều trang đang xoay trên màn hình (cũng là chiều cần xoay điện thoại): cw = theo chiều kim đồng hồ. */
+export type Rotation = 'cw' | 'ccw';
+
+/** Gợi ý thêm khi lâu không thấy trang: farther = nâng điện thoại ra xa; manual = nhắc thêm nút Chụp ngay. */
+export type SearchHint = 'farther' | 'manual';
+
 export type QualityResult = {
   state: ScanState;
-  /** Hướng cần dịch điện thoại khi state là OFF_CENTER hoặc CUT_OFF. */
+  /**
+   * OFF_CENTER / CUT_OFF: hướng cần dịch điện thoại.
+   * PERSPECTIVE: phía trang đang ở xa camera hơn (cạnh đó trông ngắn hơn) - cần hạ phía đó của điện thoại xuống.
+   */
   direction?: Direction;
+  /** TILT: chiều cần xoay điện thoại. */
+  rotation?: Rotation;
+  /** NO_PAGE / BLOCKED kéo dài: gợi ý thêm. */
+  hint?: SearchHint;
+  /** Đang chụp sách mở hai trang: trang cần chụp lúc này. */
+  side?: PageSide;
 };
 
 /** Số đo hình học suy ra từ 4 góc trang. */
@@ -45,7 +65,7 @@ export type Geometry = {
   /** Độ lệch tâm theo tỷ lệ khung: dx = (cx - W/2) / W, dy = (cy - H/2) / H. */
   offsetX: number;
   offsetY: number;
-  /** Góc xoay của cạnh trên/dưới so với phương ngang (độ). */
+  /** Góc xoay trong mặt phẳng của trang (độ, trị tuyệt đối của signedTiltDegrees). */
   tiltDeg: number;
   /** Độ méo phối cảnh: lệch tỷ lệ giữa các cạnh đối, 0 = hình chữ nhật. */
   skew: number;

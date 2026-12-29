@@ -4,7 +4,8 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import LocalPageView from '../../components/LocalPageView';
 import { useAuth } from '../../contexts/AuthContext';
-import { useReader } from '../../hooks/useReader';
+import { useLatest } from '../../hooks/useLatest';
+import { startQuestionFor, useReader } from '../../hooks/useReader';
 import { useVoiceCommand } from '../../hooks/useVoiceCommand';
 import type { ReadingController } from '../../lib/reader/ReadingController';
 import type { ReaderElement } from '../../lib/reader/types';
@@ -36,27 +37,27 @@ function ReaderButton({ label, hint, onPress, primary }: { label: string; hint?:
 
 export default function ReaderScreen() {
   const { session, loading } = useAuth();
-  const { documentId } = useLocalSearchParams<{ documentId: string }>();
+  const { documentId, fromLibrary } = useLocalSearchParams<{ documentId: string; fromLibrary?: string }>();
 
   if (loading) {
     return <SafeAreaView style={[styles.screen, styles.center]}><ActivityIndicator size="large" color="#175ba6" /></SafeAreaView>;
   }
   if (!session) return <Redirect href="/" />;
   if (!documentId) return <Redirect href="/(tabs)" />;
-  return <Reader documentId={documentId} />;
+  return <Reader documentId={documentId} fromLibrary={fromLibrary === '1'} />;
 }
 
 /** Mã lỗi SpeechRecognizer nghĩa là người dùng chưa nói gì / không nghe rõ (đáng hỏi lại). */
 const NOT_HEARD = new Set(['no-speech', 'speech-timeout', 'nomatch']);
 
-function Reader({ documentId }: { documentId: string }) {
+function Reader({ documentId, fromLibrary }: { documentId: string; fromLibrary: boolean }) {
   const goHome = useCallback(() => router.replace('/(tabs)'), []);
-  const { phase, detail, error, state, controller, runCommand, handleSpoken, awaitingStart, begin, startQuestion } =
-    useReader(documentId, { onGoHome: goHome });
-  const awaitingRef = useRef(awaitingStart);
-  awaitingRef.current = awaitingStart;
+  const { phase, detail, error, state, controller, runCommand, handleSpoken, awaitingStart, begin, startQuestion, checkingContent, contentNotice, startPage } =
+    useReader(documentId, { onGoHome: goHome, fromLibrary });
+  const awaitingRef = useLatest(awaitingStart);
   /** Số lần đã hỏi lại câu "bắt đầu đọc" vì không nghe rõ (tối đa 1). */
   const retriesRef = useRef(0);
+  /** Gán sau khi có `voice` (retryStartQuestion cần gọi listen của chính hook đó). */
   const listenRef = useRef<(prompt?: string) => Promise<void>>(async () => undefined);
 
   /** Không nghe rõ câu trả lời: hỏi lại một lần, sau đó chờ người dùng bấm nút. */
@@ -82,18 +83,16 @@ function Reader({ documentId }: { documentId: string }) {
       return true;
     },
   });
-  listenRef.current = voice.listen;
-  const [voiceAvailable, setVoiceAvailable] = useState(true);
+  useEffect(() => {
+    listenRef.current = voice.listen;
+  }, [voice.listen]);
+  // Kiểm tra một lần khi mở màn (module native + dịch vụ nhận dạng của Google).
+  const [voiceAvailable] = useState(() => voice.isAvailable());
   const [command, setCommand] = useState('');
   const [commandMessage, setCommandMessage] = useState<string | null>(null);
   /** Đang phóng to ảnh trang: tắt cuộn để kéo ảnh. */
   const [zoomed, setZoomed] = useState(false);
   const c = (): ReadingController | null => controller.current;
-
-  useEffect(() => {
-    setVoiceAvailable(voice.isAvailable());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Tài liệu sẵn sàng: hỏi "… đã xử lý xong, bạn có muốn bắt đầu đọc không?" rồi nghe câu trả lời.
   useEffect(() => {
@@ -126,6 +125,16 @@ function Reader({ documentId }: { documentId: string }) {
               : 'Đang phân tích tài liệu. Vui lòng chờ trong giây lát.'}
         </Text>
         <ReaderButton label="Về trang chủ" hint="Tài liệu vẫn được xử lý, bạn có thể mở lại trong thư viện" onPress={goHome} />
+      </SafeAreaView>
+    );
+  }
+
+  if (checkingContent) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <ActivityIndicator size="large" color="#175ba6" />
+        <Text accessibilityLiveRegion="polite" style={styles.processingText}>{MSG.checkingContent}</Text>
+        <ReaderButton label="Về trang chủ" hint="Mở lại tài liệu trong thư viện khi muốn đọc" onPress={goHome} />
       </SafeAreaView>
     );
   }
@@ -172,8 +181,16 @@ function Reader({ documentId }: { documentId: string }) {
       <SafeAreaView style={styles.screen}>
         <ScrollView contentContainerStyle={styles.content} scrollEnabled={!zoomed}>
           <Text accessibilityRole="header" style={styles.heading} numberOfLines={2}>{detail?.title ?? 'Tài liệu'}</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.question}>{startQuestion}</Text>
-          <LocalPageView documentId={documentId} onZoomChange={setZoomed} />
+          {contentNotice && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={contentNotice.unsafe ? styles.warning : styles.safeNotice}
+            >
+              {contentNotice.text}
+            </Text>
+          )}
+          <Text accessibilityLiveRegion="polite" style={styles.question}>{startQuestionFor(detail?.sourceType)}</Text>
+          <LocalPageView documentId={documentId} pageNumber={startPage} onZoomChange={setZoomed} />
           {!voiceAvailable && <Text style={styles.warning}>{MSG.recognizerMissing}</Text>}
           <ReaderButton primary label="Bắt đầu đọc" hint="Đọc tài liệu từ vị trí đã dừng lần trước" onPress={begin} />
           {voiceAvailable && (
@@ -210,7 +227,12 @@ function Reader({ documentId }: { documentId: string }) {
         )}
         {state?.message && <Text accessibilityLiveRegion="assertive" style={styles.error}>{state.message}</Text>}
         {/* Tài liệu chụp: ảnh trang + khung bố cục, vùng đang đọc tô vàng (như màn kết quả của doclayout/Scan). */}
-        <LocalPageView documentId={documentId} current={current} onZoomChange={setZoomed} />
+        <LocalPageView
+          documentId={documentId}
+          pageNumber={state?.pageNumber ?? startPage}
+          current={current}
+          onZoomChange={setZoomed}
+        />
 
         <View style={styles.card} accessible accessibilityLabel={current ? `${TYPE_LABEL[current.type]}: ${currentText}` : 'Chưa có nội dung'}>
           <Text style={styles.cardType}>{current ? TYPE_LABEL[current.type] : '…'}</Text>
@@ -295,6 +317,7 @@ const styles = StyleSheet.create({
   meta: { color: '#405565', fontSize: 17 },
   processingText: { color: '#17232e', fontSize: 19, lineHeight: 27, textAlign: 'center' },
   question: { color: '#17232e', fontSize: 22, fontWeight: '600', lineHeight: 32 },
+  safeNotice: { color: '#14532d', backgroundColor: '#dcfce7', borderRadius: 8, fontSize: 16, lineHeight: 22, padding: 12 },
   warning: { color: '#6a4b00', backgroundColor: '#fff4d6', borderRadius: 8, fontSize: 16, lineHeight: 22, padding: 12 },
   error: { color: '#8b1a1a', backgroundColor: '#fdecec', borderRadius: 8, fontSize: 17, lineHeight: 24, padding: 12 },
   card: { backgroundColor: '#ffffff', borderRadius: 14, elevation: 2, padding: 18 },

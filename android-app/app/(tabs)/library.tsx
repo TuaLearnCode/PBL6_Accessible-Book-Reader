@@ -12,6 +12,7 @@ import {
 } from '../../lib/api';
 import { deleteLocalDocument, listLocalDocuments, type LocalDocument } from '../../lib/camera/localLibrary';
 import { describePendingRegions } from '../../lib/camera/pipeline';
+import { forgetContentCheck } from '../../lib/moderation/checkedStore';
 import { pendingVision } from '../../lib/camera/visionStore';
 import { formatReadingTime } from '../../lib/reader/format';
 import { announceNow } from '../../lib/voice/announcer';
@@ -113,6 +114,7 @@ export default function LibraryScreen() {
         onPress: () => {
           deleteLocalDocument(item.id)
             .then(() => {
+              void forgetContentCheck(item.id).catch(() => undefined);
               announceNow('Đã xoá tài liệu.');
               setItems((prev) => prev?.filter((i) => i.id !== item.id) ?? prev);
             })
@@ -142,9 +144,9 @@ export default function LibraryScreen() {
               accessibilityActions={item.local ? [{ name: 'activate' }, { name: 'longpress', label: 'Xoá khỏi máy' }] : undefined}
               onAccessibilityAction={(event) => {
                 if (event.nativeEvent.actionName === 'longpress') confirmDelete(item);
-                else router.push({ pathname: '/read/[documentId]', params: { documentId: item.id } });
+                else router.push({ pathname: '/read/[documentId]', params: { documentId: item.id, fromLibrary: '1' } });
               }}
-              onPress={() => router.push({ pathname: '/read/[documentId]', params: { documentId: item.id } })}
+              onPress={() => router.push({ pathname: '/read/[documentId]', params: { documentId: item.id, fromLibrary: '1' } })}
               onLongPress={() => confirmDelete(item)}
               style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
             >

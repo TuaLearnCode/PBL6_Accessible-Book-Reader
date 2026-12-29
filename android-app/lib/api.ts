@@ -191,6 +191,25 @@ export async function describeImage(
   }, 45_000);
 }
 
+/** Kết luận kiểm tra nội dung một đoạn văn bản (TextCNN trong ai-service). */
+export type ModerationResult = {
+  label: 'CLEAN' | 'PROFANITY_VENTING' | 'HATE_SPEECH' | 'SELF_HARM_CRISIS';
+  confidence: number;
+  /** Nhãn khác CLEAN và độ tin cậy đạt ngưỡng của ai-service. */
+  flagged: boolean;
+};
+
+/** Kiểm tra nội dung các đoạn văn bản sau OCR/đọc PDF (tối đa 200 đoạn); kết quả cùng thứ tự đầu vào. */
+export async function classifyTexts(accessToken: string, texts: string[]): Promise<ModerationResult[]> {
+  requireApiUrl();
+  const response = await request<{ results: ModerationResult[] }>('/api/v1/moderation/classify', accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ texts }),
+  }, 20_000);
+  return response.results;
+}
+
 /** Tóm tắt trang (Backend gọi AI và cache lại), có thể mất vài chục giây lần đầu. */
 export async function summarizePage(accessToken: string, documentId: string, pageNumber: number): Promise<string> {
   requireApiUrl();

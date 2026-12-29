@@ -1,4 +1,23 @@
 {
     "cmake.sourceDirectory": "D:/4YEARINDUT/GRADE7/PBL6/APP/native/docdetect",
-    "java.compile.nullAnalysis.mode": "disabled"
+    "java.compile.nullAnalysis.mode": "disabled",
+
+    // Interpreter Python mặc định của workspace: ai-service/.venv311 (Python 3.11)
+    "python.defaultInterpreterPath": "D:\\4YEARINDUT\\GRADE7\\PBL6\\APP\\ai-service\\.venv311\\Scripts\\python.exe",
+    // Tắt tự kích hoạt của extension Python để không kích hoạt hai lần (profile bên dưới đã làm)
+    "python.terminal.activateEnvironment": false,
+
+    // Mỗi terminal mới: cho phép chạy script trong phiên này rồi kích hoạt .venv311
+    "terminal.integrated.profiles.windows": {
+        "PowerShell (.venv311)": {
+            "source": "PowerShell",
+            "icon": "terminal-powershell",
+            "args": [
+                "-NoExit",
+                "-Command",
+                "Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned; & 'D:\\4YEARINDUT\\GRADE7\\PBL6\\APP\\ai-service\\.venv311\\Scripts\\Activate.ps1'"
+            ]
+        }
+    },
+    "terminal.integrated.defaultProfile.windows": "PowerShell (.venv311)"
 }

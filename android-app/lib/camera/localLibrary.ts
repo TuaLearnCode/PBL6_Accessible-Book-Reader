@@ -1,7 +1,7 @@
 /**
  * Kho tài liệu camera-mode trên máy: mỗi tài liệu là một thư mục trong bộ nhớ riêng của ứng dụng
  * (Paths.document/camera-docs/<id>/) gồm ảnh trang đã xử lý, document.json (nội dung đã nhận dạng, kết quả
- * phân tích bố cục, mô tả ChatGPT của từng vùng, vị trí đọc) và ảnh cắt `crop-<vùng>.jpg` của những vùng chưa
+ * phân tích bố cục, mô tả ChatGPT của từng vùng, vị trí đọc) và ảnh cắt `crop-<trang>-<vùng>.jpg` của những vùng chưa
  * mô tả được (để mô tả lại khi có mạng). Không gửi lên Backend.
  */
 import { Directory, File, Paths } from 'expo-file-system';
@@ -23,7 +23,9 @@ export type LocalReadingState = {
 
 /** Mô tả ChatGPT (qua server) của một vùng hình / biểu đồ / công thức / bảng, lưu cùng tài liệu. */
 export type StoredVision = {
-  /** Chỉ số vùng trong `analysis.regions`. */
+  /** Trang chứa vùng (tài liệu cũ một trang không có: trang 1). */
+  pageNumber?: number;
+  /** Chỉ số vùng trong `regions` của phân tích trang đó. */
   regionIndex: number;
   /** Nhãn bố cục của vùng (image, chart, formula, table...). */
   label: string;
@@ -51,13 +53,17 @@ export type LocalDocument = {
   id: string;
   title: string;
   createdAt: string;
-  /** Tên tệp ảnh trong thư mục tài liệu. */
+  /** Tên tệp ảnh trang 1 trong thư mục tài liệu (tài liệu cũ chỉ có trường này). */
   imageFile: string;
+  /** Tên tệp ảnh của từng trang theo thứ tự (tài liệu nhiều trang). */
+  pageImages?: string[];
   pages: PageContent[];
   /** Thông tin nhận dạng (để hiển thị/gỡ lỗi). */
   ocr: { ms: number; lines: number; cropped: boolean; regions?: number; undescribed?: number };
-  /** Phân tích của trang (tài liệu cũ không có: không dựng lại được). */
+  /** Phân tích của trang 1 (tài liệu một trang; tài liệu rất cũ không có: không dựng lại được). */
   analysis?: StoredPageAnalysis;
+  /** Phân tích của từng trang (tài liệu nhiều trang). */
+  analyses?: StoredPageAnalysis[];
   /** Mô tả ChatGPT theo từng vùng (tài liệu cũ không có). */
   vision?: StoredVision[];
   reading: LocalReadingState | null;
@@ -110,41 +116,54 @@ async function readDoc(id: string): Promise<LocalDocument> {
   return JSON.parse(await file.text()) as LocalDocument;
 }
 
-/** Lưu một trang vừa nhận dạng thành tài liệu mới; ảnh nguồn được chép vào thư mục tài liệu. */
-export async function saveCameraDocument(input: {
+/** Một trang cần lưu: ảnh, nội dung đã dựng, phân tích và mô tả các vùng. */
+export type CameraPageInput = {
   imageUri: string;
   buildPage: (pageId: string) => PageContent;
-  ocr: LocalDocument['ocr'];
   analysis?: StoredPageAnalysis;
   vision?: StoredVisionInput[];
-}): Promise<LocalDocument> {
+};
+
+/** Lưu các trang vừa nhận dạng (theo thứ tự) thành một tài liệu mới; ảnh nguồn được chép vào thư mục tài liệu. */
+export async function saveCameraDocument(input: { pages: CameraPageInput[]; ocr: LocalDocument['ocr'] }): Promise<LocalDocument> {
+  if (input.pages.length === 0) throw new Error('Không có trang nào để lưu');
   const id = newId();
   const dir = docDir(id);
   dir.create({ intermediates: true, idempotent: true });
   try {
-    const image = new File(dir, 'page-1.jpg');
-    await new File(input.imageUri).copy(image);
     const now = new Date();
-    const page = input.buildPage(`${id}-p1`);
+    const pages: PageContent[] = [];
+    const pageImages: string[] = [];
+    const analyses: StoredPageAnalysis[] = [];
     const vision: StoredVision[] = [];
-    for (const { jpegBase64, ...entry } of input.vision ?? []) {
-      let cropFile: string | null = null;
-      if (entry.status === 'pending' && jpegBase64) {
-        cropFile = cropFileName(entry.regionIndex);
-        const crop = new File(dir, cropFile);
-        crop.create({ overwrite: true });
-        await crop.write(jpegBase64, { encoding: 'base64' });
+    for (const [index, item] of input.pages.entries()) {
+      const pageNumber = index + 1;
+      const imageFile = `page-${pageNumber}.jpg`;
+      await new File(item.imageUri).copy(new File(dir, imageFile));
+      pageImages.push(imageFile);
+      pages.push(item.buildPage(`${id}-p${pageNumber}`));
+      if (item.analysis) analyses.push({ ...item.analysis, pageNumber });
+      for (const { jpegBase64, ...entry } of item.vision ?? []) {
+        let cropFile: string | null = null;
+        if (entry.status === 'pending' && jpegBase64) {
+          cropFile = cropFileName(pageNumber, entry.regionIndex);
+          const crop = new File(dir, cropFile);
+          crop.create({ overwrite: true });
+          await crop.write(jpegBase64, { encoding: 'base64' });
+        }
+        vision.push({ ...entry, pageNumber, cropFile });
       }
-      vision.push({ ...entry, cropFile });
     }
     const doc: LocalDocument = {
       id,
-      title: titleFor(page, now),
+      title: titleFor(pages[0], now),
       createdAt: now.toISOString(),
-      imageFile: 'page-1.jpg',
-      pages: [page],
+      imageFile: pageImages[0],
+      pageImages,
+      pages,
       ocr: input.ocr,
-      analysis: input.analysis,
+      analysis: analyses.find((a) => a.pageNumber === 1),
+      analyses,
       vision,
       reading: null,
     };
@@ -156,9 +175,19 @@ export async function saveCameraDocument(input: {
   }
 }
 
+/** Tên tệp ảnh của một trang (tài liệu cũ chỉ có `imageFile` cho trang 1). */
+export function pageImageFile(doc: Pick<LocalDocument, 'imageFile' | 'pageImages'>, pageNumber: number): string {
+  return doc.pageImages?.[pageNumber - 1] ?? doc.imageFile;
+}
+
+/** Phân tích của mọi trang (tài liệu một trang chỉ có `analysis`). */
+export function pageAnalyses(doc: Pick<LocalDocument, 'analysis' | 'analyses'>): StoredPageAnalysis[] {
+  return doc.analyses ?? (doc.analysis ? [doc.analysis] : []);
+}
+
 /** Đường dẫn ảnh trang đã lưu của tài liệu trên máy (để hiển thị). */
-export function localImageUri(doc: LocalDocument): string {
-  return new File(docDir(doc.id), doc.imageFile).uri;
+export function localImageUri(doc: LocalDocument, pageNumber = 1): string {
+  return new File(docDir(doc.id), pageImageFile(doc, pageNumber)).uri;
 }
 
 export async function getLocalDocument(id: string): Promise<LocalDocument> {
@@ -184,13 +213,16 @@ export async function deleteLocalDocument(id: string): Promise<void> {
   if (dir.exists) dir.delete();
 }
 
-function cropFileName(regionIndex: number): string {
-  return `crop-${regionIndex}.jpg`;
+function cropFileName(pageNumber: number, regionIndex: number): string {
+  return `crop-${pageNumber}-${regionIndex}.jpg`;
 }
+
+/** Tên ảnh cắt hợp lệ: `crop-<trang>-<vùng>.jpg` (hoặc `crop-<vùng>.jpg` của tài liệu cũ một trang). */
+const CROP_FILE = /^crop-\d+(-\d+)?\.jpg$/;
 
 /** Ảnh cắt (base64) của một vùng chưa mô tả. */
 export async function readLocalCrop(id: string, cropFile: string): Promise<string> {
-  if (!/^crop-\d+\.jpg$/.test(cropFile)) throw new Error('Tên ảnh cắt không hợp lệ');
+  if (!CROP_FILE.test(cropFile)) throw new Error('Tên ảnh cắt không hợp lệ');
   return new File(docDir(id), cropFile).base64();
 }
 
@@ -228,7 +260,7 @@ export function updateLocalReading(
 
 /** Xoá ảnh cắt của một vùng đã mô tả xong. */
 export function deleteLocalCrop(id: string, cropFile: string): void {
-  if (!/^crop-\d+\.jpg$/.test(cropFile)) return;
+  if (!CROP_FILE.test(cropFile)) return;
   const file = new File(docDir(id), cropFile);
   if (file.exists) file.delete();
 }

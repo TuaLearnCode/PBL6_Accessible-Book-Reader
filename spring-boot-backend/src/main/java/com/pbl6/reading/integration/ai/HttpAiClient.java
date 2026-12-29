@@ -1,5 +1,6 @@
 package com.pbl6.reading.integration.ai;
 
+import com.pbl6.reading.dto.ModerationResponse;
 import com.pbl6.reading.dto.VisionDescribeResponse;
 import com.pbl6.reading.dto.VisionKind;
 import com.pbl6.reading.dto.structured.PdfAnalysis;
@@ -62,6 +63,13 @@ public class HttpAiClient implements AiClient {
         return call(() -> client.post().uri("/v1/vision/describe")
             .body(Map.of("kind", kind.name(), "imageBase64", imageBase64))
             .retrieve().body(VisionDescribeResponse.class));
+    }
+
+    @Override
+    public ModerationResponse classifyTexts(List<String> texts) {
+        return call(() -> client.post().uri("/v1/moderation/classify")
+            .body(Map.of("texts", texts))
+            .retrieve().body(ModerationResponse.class));
     }
 
     @Override

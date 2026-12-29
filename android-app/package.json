@@ -8,11 +8,14 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build:scanner": "node scripts/build-scanner-web.mjs",
-    "build:wasm": "powershell -ExecutionPolicy Bypass -File modules/docscan/wasm/build-wasm.ps1"
+    "build:wasm": "powershell -ExecutionPolicy Bypass -File modules/docscan/wasm/build-wasm.ps1",
+    "lint": "expo lint"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
-    "expo": "~58.1.4",
+    "expo": "~58.1.5",
+    "expo-asset": "~58.0.21",
+    "expo-audio": "~58.0.12",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.13",
     "expo-dev-client": "~58.0.23",
@@ -20,13 +23,13 @@
     "expo-file-system": "^58.0.12",
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
-    "expo-linking": "~58.0.17",
-    "expo-router": "~58.1.1",
+    "expo-linking": "~58.0.18",
+    "expo-router": "~58.1.2",
     "expo-secure-store": "~58.0.4",
     "expo-speech": "~58.0.4",
     "expo-speech-recognition": "^58.0.1",
     "expo-status-bar": "~58.0.6",
-    "expo-updates": "~58.0.24",
+    "expo-updates": "~58.0.25",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -46,6 +49,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "typescript": "~6.0.3",
     "vitest": "^3.2.4"
   }

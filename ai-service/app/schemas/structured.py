@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 ElementType = Literal["title", "paragraph", "formula", "table", "figure", "geometry"]
@@ -106,3 +106,30 @@ class VisionDescribeResponse(CamelModel):
     text: str | None = None
     latex: str | None = None
     spoken_text: str | None = None
+
+
+ModerationLabel = Literal["CLEAN", "PROFANITY_VENTING", "HATE_SPEECH", "SELF_HARM_CRISIS"]
+
+
+class ModerationRequest(CamelModel):
+    """Các đoạn văn bản (đã OCR/đọc từ PDF) cần phân loại nội dung."""
+
+    texts: list[str] = Field(min_length=1, max_length=200)
+
+    @field_validator("texts")
+    @classmethod
+    def _limit_length(cls, texts: list[str]) -> list[str]:
+        if any(len(t) > 20_000 for t in texts):
+            raise ValueError("Mỗi đoạn tối đa 20000 ký tự")
+        return texts
+
+
+class ModerationResult(CamelModel):
+    label: ModerationLabel
+    confidence: float
+    # True khi nhãn khác CLEAN và độ tin cậy đạt ngưỡng (MODERATION_MIN_CONFIDENCE).
+    flagged: bool
+
+
+class ModerationResponse(CamelModel):
+    results: list[ModerationResult]

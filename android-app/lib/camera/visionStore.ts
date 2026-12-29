@@ -48,10 +48,27 @@ export function visionEntry(
   };
 }
 
-/** Mô tả đã lưu → đầu vào `descriptions` của buildStructuredPage (vùng pending dùng mô tả tạm). */
-export function descriptionsOf(vision: StoredVision[] | undefined): Record<number, VisionResult | undefined> {
+/** Trang của một vùng (tài liệu cũ một trang không lưu số trang). */
+export function visionPage(v: Pick<StoredVision, 'pageNumber'>): number {
+  return v.pageNumber ?? 1;
+}
+
+/** Khoá duy nhất của một vùng trong tài liệu nhiều trang: "<trang>:<chỉ số vùng>". */
+export function visionKey(v: Pick<StoredVision, 'pageNumber' | 'regionIndex'>): string {
+  return `${visionPage(v)}:${v.regionIndex}`;
+}
+
+/**
+ * Mô tả đã lưu → đầu vào `descriptions` của buildStructuredPage (vùng pending dùng mô tả tạm). `pageNumber`: chỉ lấy
+ * vùng của trang đó (bỏ trống = mọi vùng, dùng cho tài liệu một trang).
+ */
+export function descriptionsOf(
+  vision: StoredVision[] | undefined,
+  pageNumber?: number,
+): Record<number, VisionResult | undefined> {
   const out: Record<number, VisionResult | undefined> = {};
   for (const v of vision ?? []) {
+    if (pageNumber !== undefined && visionPage(v) !== pageNumber) continue;
     if (v.status === 'described') out[v.regionIndex] = { text: v.text, latex: v.latex, spokenText: v.spokenText };
   }
   return out;
@@ -62,15 +79,18 @@ export function pendingVision(vision: StoredVision[] | undefined): StoredVision[
   return (vision ?? []).filter((v) => v.status === 'pending' && v.cropFile);
 }
 
-/** Ghi kết quả mô tả lại vào danh sách đã lưu (sửa tại chỗ); trả các ảnh cắt không còn cần. */
+/**
+ * Ghi kết quả mô tả lại vào danh sách đã lưu (sửa tại chỗ); trả các ảnh cắt không còn cần. `results` theo
+ * `visionKey` (trang + vùng).
+ */
 export function applyVisionResults(
   vision: StoredVision[],
-  results: Map<number, VisionResult>,
+  results: Map<string, VisionResult>,
   now: Date,
 ): string[] {
   const freed: string[] = [];
   for (const v of vision) {
-    const r = results.get(v.regionIndex);
+    const r = results.get(visionKey(v));
     if (v.status !== 'pending' || !r) continue;
     if (v.cropFile) freed.push(v.cropFile);
     Object.assign(v, {
